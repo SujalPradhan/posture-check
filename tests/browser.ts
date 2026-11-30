@@ -229,6 +229,15 @@ async function main() {
       assert.match(await text(page, '#banner-text'), /slouching/);
       assert.equal(await page.locator('#check-slouch').getAttribute('data-status'), 'alert');
       assert.equal(await page.locator('#check-tilt').getAttribute('data-status'), 'ok');
+      const lay = await page.evaluate(() => {
+        const r = document.getElementById('banner')!.getBoundingClientRect();
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        const last = document.body.lastElementChild!.getBoundingClientRect();
+        return { pad: parseFloat(getComputedStyle(document.body).paddingBottom), h: r.height, top: document.getElementById('banner')!.getBoundingClientRect().top, lastBottom: last.bottom, fixed: getComputedStyle(document.getElementById('banner')!).position };
+      });
+      assert.equal(lay.fixed, 'fixed');
+      assert.ok(Math.abs(lay.pad - lay.h) < 1.5, `padding ${lay.pad} vs banner ${lay.h}`);
+      assert.ok(lay.lastBottom <= lay.top + 1, 'banner covers content');
       await shot('06-slouch');
       const g = await inject(page, clk.seq(6, 5, () => upright()));
       assert.equal(g.kind, 'good');

@@ -41,6 +41,10 @@ let lastSnap: Snapshot | null = null;
 let spot: SpotState = initialSpot();
 let lastSave = 0;
 let bannerTimer = 0;
+new ResizeObserver(() => {
+  const b = $('banner');
+  document.body.style.paddingBottom = b.hidden ? '' : `${b.offsetHeight}px`;
+}).observe($('banner'));
 const stamps: number[] = [];
 
 const ticker = new Ticker(() => void tick());
