@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Posture check</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f7d79'/%3E%3Ccircle cx='16' cy='11' r='4.5' fill='white'/%3E%3Cpath d='M7 26c1-6 5-8 9-8s8 2 9 8z' fill='white'/%3E%3C/svg%3E" />
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+  <div id="banner" class="banner" role="status" aria-live="polite" hidden>
+    <span id="banner-text"></span>
+    <button id="banner-close" class="ghost" aria-label="Dismiss">Dismiss</button>
+  </div>
+
+  <header class="top">
+    <div class="brand">
+      <h1>Posture check</h1>
+      <p class="privacy" id="privacy">Video stays on this device. Nothing is uploaded.</p>
+    </div>
+    <div class="actions">
+      <button id="btn-camera" class="primary">Start camera</button>
+      <button id="btn-calibrate" disabled>Calibrate</button>
+      <button id="btn-pip" hidden>Mini window</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="hero card" id="hero" data-kind="idle" aria-live="polite">
+      <div class="hero-label">Status</div>
+      <div class="hero-text" id="hero-text">Camera is off</div>
+      <div class="hero-sub" id="hero-sub">Start the camera, then sit upright and calibrate for 10 seconds.</div>
+      <div class="progress" id="calib-progress" hidden><div></div></div>
+    </section>
+
+    <section class="preview card">
+      <div class="video-wrap" id="video-wrap">
+        <video id="video" playsinline muted autoplay></video>
+        <canvas id="overlay"></canvas>
+        <div class="video-empty" id="video-empty">Camera preview</div>
+      </div>
+      <div class="preview-row">
+        <label class="switch"><input type="checkbox" id="opt-overlay" /> Show landmarks</label>
+        <span class="chip" id="cam-info">Off</span>
+      </div>
+    </section>
+
+    <section class="checks" aria-label="Posture checks">
+      <h2>Posture</h2>
+      <p class="note">Each value is a change from your own baseline. Forward head is not a clinical measurement.</p>
+      <div class="cards" id="check-cards"></div>
+    </section>
+
+    <section class="card eyes" aria-label="Eyes">
+      <h2>Eyes</h2>
+      <div class="stats" id="eye-stats"></div>
+      <p class="note" id="eye-note"></p>
+    </section>
+
+    <section class="card timers" aria-label="Timers">
+      <h2>Timers</h2>
+      <div class="stats" id="timer-stats"></div>
+    </section>
+
+    <section class="card timeline-card" aria-label="Today">
+      <h2>Today</h2>
+      <canvas id="timeline" height="34"></canvas>
+      <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <div class="legend"><i class="dot good"></i>Good <i class="dot issue"></i>Issue <i class="dot away"></i>Away</div>
+    </section>
+
+    <section class="card history" aria-label="History">
+      <h2>History</h2>
+      <div class="stats" id="today-stats"></div>
+      <table id="history-table"><thead><tr><th>Day</th><th>Good</th><th>Blinks/min</th><th>Breaks</th><th>Touches</th></tr></thead><tbody></tbody></table>
+      <div class="row">
+        <button id="btn-export">Export JSON</button>
+        <button id="btn-clear" class="danger">Clear all</button>
+      </div>
+      <p class="note">Stored only in this browser.</p>
+    </section>
+
+    <section class="card settings" aria-label="Settings">
+      <h2>Settings</h2>
+      <div class="field"><label for="set-sens">Sensitivity <output id="out-sens"></output></label><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" /></div>
+      <div class="field"><label for="set-mode">Mode</label>
+        <select id="set-mode"><option value="continuous">Continuous</option><option value="spot">Spot check</option></select></div>
+      <div class="field" id="field-spot"><label for="set-spot">Spot check every (min)</label><input type="number" id="set-spot" min="1" max="120" /></div>
+      <div class="field"><label for="set-fps">Detection rate</label>
+        <select id="set-fps"><option value="2">2 per second</option><option value="5">5 per second</option><option value="10">10 per second</option><option value="15">15 per second</option></select></div>
+      <div class="field"><label for="set-break">Break reminder every (min)</label><input type="number" id="set-break" min="5" max="240" /></div>
+      <fieldset><legend>Checks</legend><div class="toggles" id="check-toggles"></div></fieldset>
+      <fieldset><legend>Alerts</legend>
+        <div class="toggles">
+          <label class="switch"><input type="checkbox" id="set-notify" /> Desktop notifications</label>
+          <label class="switch"><input type="checkbox" id="set-sounds" /> Sounds</label>
+        </div></fieldset>
+    </section>
+  </main>
+</body>
+</html>

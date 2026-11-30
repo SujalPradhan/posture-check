@@ -1,0 +1,23 @@
+{
+  "name": "posture-check",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit",
+    "test": "perl -e 'alarm 120; exec @ARGV' tsx --test tests/*.test.ts",
+    "test:browser": "npm run build && perl -e 'alarm 300; exec @ARGV' tsx tests/browser.ts"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "playwright": "^1.58.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vite": "8.3.4"
+  }
+}
