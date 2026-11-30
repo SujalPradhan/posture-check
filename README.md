@@ -4,6 +4,8 @@ On-device posture and upper-body wellness detector for office workers. Runs in t
 
 Every posture check is a change from your own baseline (10 s of sitting upright), not a clinical measurement. It also tracks blinks, the 20-20-20 rule, sitting time, stillness and face touching.
 
+Live: https://posture-check-602.pages.dev
+
 ## Run
 
     npm install
