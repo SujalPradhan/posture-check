@@ -143,6 +143,30 @@ export function renderTimeline(today: MinuteRec[], dayStart: number) {
   });
 }
 
+/** Draws the sample session on the timeline canvas, one cell per slice of the session. */
+export function renderSessionStrip(cells: ('good' | 'issue' | 'away' | null)[]) {
+  const c = $('timeline') as HTMLCanvasElement;
+  const w = c.clientWidth || 600, h = 34;
+  if (c.width !== w) c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const css = getComputedStyle(document.documentElement);
+  const col = { good: css.getPropertyValue('--good'), issue: css.getPropertyValue('--bad'), away: css.getPropertyValue('--away') };
+  ctx.clearRect(0, 0, w, h);
+  const cw = w / cells.length;
+  cells.forEach((k, i) => {
+    if (!k) return;
+    ctx.fillStyle = col[k];
+    ctx.fillRect(Math.floor(i * cw), 0, Math.ceil(cw), h);
+  });
+}
+
+export function setTimelineMode(session: boolean, totalMs: number) {
+  $('timeline-title').textContent = session ? 'Today (sample session)' : 'Today';
+  const ticks = session ? [0, 1, 2, 3, 4].map((i) => `${Math.round((totalMs * i) / 4000)}s`) : ['00', '06', '12', '18', '24'];
+  $('timeline-axis').replaceChildren(...ticks.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+}
+
 export function syncSettingsForm(s: Settings) {
   ($('set-sens') as HTMLInputElement).value = String(s.sensitivity);
   $('out-sens').textContent = s.sensitivity < 0.85 ? 'Relaxed' : s.sensitivity > 1.15 ? 'Strict' : 'Balanced';

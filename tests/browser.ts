@@ -251,14 +251,12 @@ async function main() {
       assert.equal(await page.locator('#check-slouch').getAttribute('data-status'), 'alert');
       assert.equal(await page.locator('#check-tilt').getAttribute('data-status'), 'ok');
       const lay = await page.evaluate(() => {
-        const r = document.getElementById('banner')!.getBoundingClientRect();
-        window.scrollTo(0, document.documentElement.scrollHeight);
-        const last = document.body.lastElementChild!.getBoundingClientRect();
-        return { pad: parseFloat(getComputedStyle(document.body).paddingBottom), h: r.height, top: document.getElementById('banner')!.getBoundingClientRect().top, lastBottom: last.bottom, fixed: getComputedStyle(document.getElementById('banner')!).position };
+        const b = document.getElementById('banner')!.getBoundingClientRect();
+        const main = document.getElementById('main')!.getBoundingClientRect();
+        return { pos: getComputedStyle(document.getElementById('bars')!).position, bannerBottom: b.bottom, mainTop: main.top };
       });
-      assert.equal(lay.fixed, 'fixed');
-      assert.ok(Math.abs(lay.pad - lay.h) < 1.5, `padding ${lay.pad} vs banner ${lay.h}`);
-      assert.ok(lay.lastBottom <= lay.top + 1, 'banner covers content');
+      assert.equal(lay.pos, 'sticky');
+      assert.ok(lay.mainTop >= lay.bannerBottom - 1, `banner covers content: main ${lay.mainTop} banner ${lay.bannerBottom}`);
       await shot('06-slouch');
       const g = await inject(page, clk.seq(6, 5, () => upright()));
       assert.equal(g.kind, 'good');
@@ -820,9 +818,71 @@ async function main() {
         assert.equal(await page.locator('#hero').getAttribute('data-kind'), 'issue');
         assert.equal(await page.locator('#banner').isVisible(), true);
         assert.match(await text(page, '#banner-text'), /drifting forward/);
-        assert.match(await text(page, '#session-caption'), /^Sample session:/);
+        assert.match(await text(page, '#session-caption'), /^Step 2 of 6: head drifting forward$/);
+        assert.match(await text(page, '#session-explain'), /head moved forward for 3 seconds, so it nudges you/);
+        assert.equal(await text(page, '#session-panel .badge-sample'), 'Sample session');
+        assert.ok(Number(await page.locator('#session-progress').getAttribute('aria-valuenow')) > 5);
+        assert.equal(await text(page, '#today-label'), 'Good posture so far');
+        const pctAlert = Number((await text(page, '#today-pct')).replace('%', ''));
+        assert.ok(pctAlert > 0 && pctAlert < 100, `pct at alert ${pctAlert}`);
+        assert.equal(await page.locator('#timeline-title').textContent(), 'Today (sample session)');
+        const strip = () => page.evaluate(() => {
+          const c = document.getElementById('timeline') as HTMLCanvasElement;
+          const d = c.getContext('2d')!.getImageData(0, 17, c.width, 1).data;
+          let good = 0, issue = 0, empty = 0;
+          for (let x = 0; x < c.width; x++) {
+            const [r, g, , al] = [d[x * 4], d[x * 4 + 1], d[x * 4 + 2], d[x * 4 + 3]];
+            if (!al) empty++;
+            else if (r > g + 40) issue++;
+            else if (g > r + 20) good++;
+          }
+          return { good, issue, empty, width: c.width };
+        });
+        await until(async () => (await strip()).issue > 0, 20_000);
+        const s1 = await strip();
+        assert.ok(s1.good > 0 && s1.issue > 0 && s1.empty > s1.width * 0.4, JSON.stringify(s1));
+        const fig = await page.evaluate(() => {
+          const c = document.getElementById('sample-figure') as HTMLCanvasElement;
+          const wrap = document.getElementById('video-wrap')!.getBoundingClientRect();
+          const r = c.getBoundingClientRect();
+          const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+          let ink = 0;
+          for (let i = 3; i < d.length; i += 4) if (d[i]) ink++;
+          return { ink, same: Math.abs(r.width - wrap.width) < 1 && Math.abs(r.height - wrap.height) < 1, shown: r.width > 0, empty: getComputedStyle(document.getElementById('video-empty')!).display };
+        });
+        assert.ok(fig.shown && fig.same && fig.ink > 500 && fig.empty === 'none', JSON.stringify(fig));
+        const boxes = await page.evaluate(() => {
+          const b = document.getElementById('banner')!.getBoundingClientRect();
+          const hit: string[] = [];
+          for (const el of document.querySelectorAll('h1, h2, .card, .tabs, .top, button, .tab')) {
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height || el.closest('#banner, .bars')) continue;
+            const style = getComputedStyle(el);
+            if (style.visibility === 'hidden' || style.display === 'none') continue;
+            if (r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5 && r.left < b.right && r.right > b.left) hit.push(el.id || el.className || el.tagName);
+          }
+          const set = document.querySelector('.settings h2')!;
+          set.scrollIntoView();
+          const sh = set.getBoundingClientRect();
+          return { hit, banner: b.height, bannerBottom: b.bottom, settingsTop: sh.top, scrollPad: getComputedStyle(document.documentElement).scrollPaddingTop };
+        });
+        assert.deepEqual(boxes.hit, [], 'nothing sits under the alert bar');
+        assert.ok(boxes.banner > 20 && boxes.settingsTop >= boxes.bannerBottom - 1, JSON.stringify(boxes));
+        await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: `${DEMO_SHOTS}/live-session-alert-${w}x${h}.png`, fullPage: true });
+        await page.waitForTimeout(8000);
+        const pctLater = Number((await text(page, '#today-pct')).replace('%', ''));
+        assert.ok(pctLater < pctAlert, `pct drops ${pctAlert} to ${pctLater}`);
         await page.waitForFunction(() => !(window as any).__pc.state().playing, null, { timeout: 60_000 });
+        assert.equal(await page.locator('#session-end').isVisible(), true);
+        assert.match(await text(page, '#end-score'), /^You sat well for \d+% of the session\.$/);
+        assert.match(await text(page, '#end-list'), /drifting forward/);
+        assert.equal(await text(page, '#end-sample'), 'See a sample day');
+        assert.equal(await text(page, '#end-camera'), 'Start my camera');
+        assert.equal(await page.locator('#session-panel').isVisible(), false);
+        assert.equal(await page.locator('#sample-figure').isVisible(), false);
+        assert.equal(await page.locator('#timeline-title').textContent(), 'Today');
+        await page.screenshot({ path: `${DEMO_SHOTS}/live-session-end-${w}x${h}.png`, fullPage: true });
         const hero = await page.evaluate(() => (window as any).__hero as string[]);
         const idx = (t: string, from = 0) => hero.indexOf(t, from);
         const a = idx('Your head is drifting forward');
@@ -840,6 +900,9 @@ async function main() {
         assert.equal(await page.evaluate(() => localStorage.getItem('pc.baseline.v1')), null, 'the sample calibration is not saved');
         assert.equal(await text(page, '#btn-play-session'), 'Play sample session');
         assert.equal(await page.evaluate(() => (window as any).__audio), 0);
+        await page.click('#end-sample');
+        assert.equal(await page.locator('#sample-bar').isVisible(), true);
+        assert.equal(await page.locator('#session-end').isVisible(), false);
         assert.deepEqual(errors, []);
         await ctx.close();
       });

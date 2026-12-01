@@ -8,14 +8,16 @@
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
-  <div id="sample-bar" class="sample-bar no-print" role="status" hidden>
-    <span><strong>Showing sample data.</strong> This is a simulated week, not your own history. Nothing here is saved.</span>
-    <button id="btn-exit-sample">Exit sample</button>
-  </div>
+  <div class="bars" id="bars">
+    <div id="sample-bar" class="sample-bar no-print" role="status" hidden>
+      <span><strong>Showing sample data.</strong> This is a simulated week, not your own history. Nothing here is saved.</span>
+      <button id="btn-exit-sample">Exit sample</button>
+    </div>
 
-  <div id="banner" class="banner" role="status" aria-live="polite" hidden>
-    <span id="banner-text"></span>
-    <button id="banner-close" class="ghost" aria-label="Dismiss">Dismiss</button>
+    <div id="banner" class="banner" role="status" aria-live="polite" hidden>
+      <span id="banner-text"></span>
+      <button id="banner-close" class="ghost" aria-label="Dismiss">Dismiss</button>
+    </div>
   </div>
 
   <header class="top">
@@ -40,6 +42,19 @@
   </nav>
 
   <main class="layout" id="main" data-view="live" data-details="off">
+    <section class="card session-end" data-v="live" id="session-end" aria-labelledby="end-title" hidden>
+      <span class="badge-sample">Sample session</span>
+      <h2 id="end-title">What you just saw</h2>
+      <p class="end-score" id="end-score"></p>
+      <ul class="end-list" id="end-list"></ul>
+      <p class="note">This was a script. Nothing was saved and no camera was used.</p>
+      <div class="row">
+        <button id="end-sample" class="primary">See a sample day</button>
+        <button id="end-camera" class="primary">Start my camera</button>
+        <button id="end-dismiss" class="ghost">Close</button>
+      </div>
+    </section>
+
     <section class="card guide" data-v="live" id="guide" aria-label="Getting started">
       <h2>Get started in 3 steps</h2>
       <ol class="steps" id="guide-steps">
@@ -60,10 +75,15 @@
       <div class="hero-sub" id="hero-sub">Start the camera, then sit upright and calibrate for 10 seconds.</div>
       <div class="progress" id="calib-progress" hidden><div></div></div>
       <div class="hero-today" id="hero-today" hidden>
-        <div><span class="hero-today-label">Good posture today</span> <strong id="today-pct">-</strong></div>
-        <div><span class="hero-today-label">Top fix today</span> <span id="today-fix">-</span></div>
+        <div><span class="hero-today-label" id="today-label">Good posture today</span> <strong id="today-pct">-</strong></div>
+        <div><span class="hero-today-label" id="fix-label">Top fix today</span> <span id="today-fix">-</span></div>
       </div>
-      <p class="session-caption" id="session-caption" hidden></p>
+      <div class="session-panel" id="session-panel" hidden>
+        <span class="badge-sample">Sample session</span>
+        <p class="session-caption" id="session-caption"></p>
+        <div class="progress" id="session-progress" role="progressbar" aria-label="Sample session progress" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+        <p class="session-explain" id="session-explain"></p>
+      </div>
       <div class="row demo-row no-print" id="demo-row">
         <button id="btn-sample" class="ghost">See a sample day</button>
         <button id="btn-play-session" class="ghost">Play sample session</button>
@@ -75,6 +95,7 @@
       <div class="video-wrap" id="video-wrap">
         <video id="video" playsinline muted autoplay></video>
         <canvas id="overlay"></canvas>
+        <canvas id="sample-figure" role="img" aria-label="Simulated posture" hidden></canvas>
         <div class="video-empty" id="video-empty">Camera preview</div>
       </div>
       <div class="preview-row">
@@ -101,9 +122,9 @@
     </section>
 
     <section data-v="live" class="card timeline-card" aria-label="Today">
-      <h2>Today</h2>
+      <h2 id="timeline-title">Today</h2>
       <canvas id="timeline" height="34"></canvas>
-      <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <div class="axis" id="timeline-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
       <div class="legend"><i class="dot good"></i>Good <i class="dot issue"></i>Issue <i class="dot away"></i>Away</div>
     </section>
 

@@ -28,12 +28,27 @@ export const SESSION_STEPS: SessionStep[] = [
 
 const ramp = (p: number, from: number, to: number) => Math.min(1, Math.max(0, (p - from) / (to - from)));
 
+export interface ScriptedPose {
+  /** 0 to 1 */
+  forward: number;
+  /** 0 to 1 */
+  slouch: number;
+  away: boolean;
+}
+
+/** The posture being simulated `p` milliseconds into the visible session. */
+export function scriptedPose(p: number): ScriptedPose {
+  return {
+    forward: ramp(p, 8_000, 12_000) - ramp(p, 22_000, 24_000),
+    slouch: ramp(p, 27_000, 29_000) - ramp(p, 37_000, 39_000),
+    away: p >= 60_000 && p < 83_000,
+  };
+}
+
 /** The scripted person at `p` milliseconds into the visible session. */
 export function scriptedPerson(p: number): [Person, FrameOpts] {
   const base = upright();
-  const forward = ramp(p, 8_000, 12_000) - ramp(p, 22_000, 24_000);
-  const slouch = ramp(p, 27_000, 29_000) - ramp(p, 37_000, 39_000);
-  const away = p >= 60_000 && p < 83_000;
+  const { forward, slouch, away } = scriptedPose(p);
   const blink = (p + START_MS + 3000) % 10_000 < 230 ? 0.9 : base.blink;
   return [{ ...base, ipd: base.ipd * (1 + 0.145 * forward), earDrop: base.earDrop + 0.12 * slouch, yaw: away ? 35 : 0, blink }, {}];
 }
@@ -80,3 +95,27 @@ export class SampleSession {
 }
 
 export const stepLabel = (ms: number): string => [...SESSION_STEPS].reverse().find((s) => ms >= s.at)?.label ?? SESSION_STEPS[0].label;
+
+export interface GuideStep {
+  at: number;
+  title: string;
+  caption: string;
+}
+
+export const SESSION_GUIDE: GuideStep[] = [
+  { at: 0, title: 'sitting well', caption: 'The app has learned your normal posture. While you sit well it stays quiet.' },
+  { at: 8_000, title: 'head drifting forward', caption: 'The app noticed your head moved forward for 3 seconds, so it nudges you.' },
+  { at: 24_000, title: 'back upright', caption: 'You sat back, so the alert clears by itself. No button needed.' },
+  { at: 27_000, title: 'slouching', caption: 'Your shoulders sank toward your hips. The app flags it and tells you how to fix it.' },
+  { at: 39_000, title: 'blinking slows', caption: 'You sit well again, but you blink less when you focus. The app reminds you to blink.' },
+  { at: 55_000, title: 'time to look away', caption: 'Every 20 minutes the app asks you to look 6 m away for 20 seconds. It counts only while you do.' },
+];
+
+export function guideAt(ms: number): { index: number; total: number; title: string; caption: string } {
+  let index = 0;
+  SESSION_GUIDE.forEach((g, i) => {
+    if (ms >= g.at) index = i;
+  });
+  const g = SESSION_GUIDE[index];
+  return { index, total: SESSION_GUIDE.length, title: g.title, caption: g.caption };
+}

@@ -8,8 +8,9 @@ import { buildReport, reportText } from './core/report.ts';
 import { rangeBounds, selectRange, startOfDay, totals, type RangeId } from './core/insights.ts';
 import { ISSUE_FIX } from './core/checks.ts';
 import { SampleMode } from './core/sample-mode.ts';
-import { SampleSession, SESSION_MS, stepLabel } from './core/session.ts';
-import { CHECK_IDS, type CheckId } from './core/types.ts';
+import { guideAt, SampleSession, scriptedPose, SESSION_MS, STEP_MS } from './core/session.ts';
+import { SessionStats } from './core/session-stats.ts';
+import { drawFigure } from './figure.ts';
 import { toCsv, toJson } from './core/export.ts';
 import { createStore } from './db.ts';
 import { defaultSpotCfg, initialSpot, requestSpot, stepSpot, type SpotState } from './core/spot.ts';
@@ -22,7 +23,7 @@ import { clearAll, dropLegacyHistory, loadBaseline, loadLegacyHistory, loadSetti
 import { buildRangeBar, renderCauses, renderDaily, renderReport, renderScore, renderSummaries, renderTrend, syncRangeBar } from './stats-ui.ts';
 import {
   buildChecks, mmss, renderCalibrationBar, renderCamera, renderChecks, renderEyes, renderGuide, renderHero,
-  renderTimeline, renderTimers, syncSettingsForm, type CamState,
+  renderSessionStrip, renderTimeline, renderTimers, setTimelineMode, syncSettingsForm, type CamState,
 } from './ui.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,7 +43,8 @@ const nowMs = () => sampleMode.now();
 let session: SampleSession | null = null;
 let sessionTimer = 0;
 let sessionStart = 0;
-let sessionTally = { good: 0, bad: 0, byCause: {} as Partial<Record<CheckId, number>> };
+let sessionStats: SessionStats | null = null;
+let figureFrame = 0;
 let before: { view: 'live' | 'stats' | 'report'; range: RangeId } | null = null;
 let todayInfo: { pct: number | null; fix: string; has: boolean } = { pct: null, fix: '-', has: false };
 let storeReady = false;
@@ -63,9 +65,8 @@ let lastSnap: Snapshot | null = null;
 let spot: SpotState = initialSpot();
 let bannerTimer = 0;
 new ResizeObserver(() => {
-  const b = $('banner');
-  document.body.style.paddingBottom = b.hidden ? '' : `${b.offsetHeight}px`;
-}).observe($('banner'));
+  document.documentElement.style.scrollPaddingTop = `${$('bars').offsetHeight}px`;
+}).observe($('bars'));
 const stamps: number[] = [];
 
 const ticker = new Ticker(() => void tick());
@@ -92,20 +93,17 @@ function persist(force = false) {
   if (force || Date.now() - store.lastFlush >= FLUSH_MS) void store.flush();
 }
 
-function handleSnapshot(snap: Snapshot, scripted = false) {
+function handleSnapshot(snap: Snapshot, scripted = false, at = 0) {
   lastSnap = snap;
   for (const e of snap.events) {
     if (e.type === 'nudge') {
       showBanner(e.message);
+      if (scripted) sessionStats?.note(e.message);
       alertUser(e.message, settings);
     } else if (e.type === 'calibrated' && !scripted) saveBaseline(e.baseline);
   }
   if (scripted) {
-    if (snap.acct.kind === 'good') sessionTally.good += snap.acct.dtMs;
-    else if (snap.acct.kind === 'issue' && snap.acct.issue) {
-      sessionTally.bad += snap.acct.dtMs;
-      sessionTally.byCause[snap.acct.issue] = (sessionTally.byCause[snap.acct.issue] ?? 0) + snap.acct.dtMs;
-    }
+    sessionStats?.add(at, snap.acct, snap.timers.twentyPhase === 'looking');
     return;
   }
   if (snap.acct.dtMs || snap.acct.blinks || snap.acct.breaks || snap.acct.touches || snap.acct.observedMs) {
@@ -202,6 +200,7 @@ function closeStream() {
 
 async function start() {
   if (session) stopSession(false);
+  $('session-end').hidden = true;
   wanted = true;
   try {
     localStorage.setItem('pc.autostart', '1');
@@ -297,7 +296,7 @@ function renderData(force = false) {
   lastData = wall;
   const now = nowMs();
   const all = shown().all();
-  renderTimeline(selectRange(all, 'today', now), startOfDay(now));
+  if (!session) renderTimeline(selectRange(all, 'today', now), startOfDay(now));
   renderToday(all, now);
   if (view === 'live') return;
   const recs = selectRange(all, range, now);
@@ -357,15 +356,15 @@ function render() {
   $('btn-sample').hidden = sampleMode.active;
   $('btn-play-session').textContent = session ? 'Stop sample session' : 'Play sample session';
   $('sample-bar').hidden = !sampleMode.active;
-  const sessionNow = session ? sessionTally : null;
-  const pct = sessionNow ? (sessionNow.good + sessionNow.bad > 0 ? Math.round((sessionNow.good / (sessionNow.good + sessionNow.bad)) * 100) : null) : todayInfo.pct;
-  const topCause = sessionNow ? CHECK_IDS.reduce<CheckId | null>((b, id) => ((sessionNow.byCause[id] ?? 0) > (b ? sessionNow.byCause[b] ?? 0 : 0) ? id : b), null) : null;
-  $('hero-today').hidden = !(sessionNow ? sessionNow.good + sessionNow.bad > 0 : todayInfo.has);
+  const sessionNow = session ? sessionStats : null;
+  const pct = sessionNow ? sessionNow.pct : todayInfo.pct;
+  const topCause = sessionNow?.topCause ?? null;
+  $('hero-today').hidden = !(sessionNow ? sessionNow.tracked > 0 : todayInfo.has);
+  $('today-label').textContent = sessionNow ? 'Good posture so far' : 'Good posture today';
+  $('fix-label').textContent = sessionNow ? 'Top fix so far' : 'Top fix today';
   $('today-pct').textContent = pct === null ? '-' : `${pct}%`;
   $('today-fix').textContent = sessionNow ? (topCause ? ISSUE_FIX[topCause](1) : 'Nothing so far.') : todayInfo.fix;
-  const cap = $('session-caption');
-  cap.hidden = !session;
-  if (session) cap.textContent = `Sample session: ${stepLabel(session.elapsed)}`;
+  renderSessionPanel();
   ($('btn-calibrate') as HTMLButtonElement).disabled = !(camState === 'on' || injecting);
   ($('btn-calibrate') as HTMLButtonElement).textContent = engine.baseline ? 'Recalibrate' : 'Calibrate';
   const rate = stamps.length > 1 ? Math.round(((stamps.length - 1) * 1000) / (stamps[stamps.length - 1] - stamps[0])) : 0;
@@ -383,13 +382,56 @@ function render() {
   pip.update(h.text, lastSnap ? `Sitting ${Math.floor(lastSnap.timers.sittingMs / 60000)} min` : h.sub, h.kind === 'good' ? '#3b8a66' : h.kind === 'issue' ? '#b8523a' : '#1f2a2e');
 }
 
+function renderSessionPanel() {
+  const on = !!session;
+  $('session-panel').hidden = !on;
+  $('video-wrap').classList.toggle('sim', on);
+  $('sample-figure').hidden = !on;
+  setTimelineMode(on, SESSION_MS);
+  if (!session || !sessionStats) return;
+  const g = guideAt(session.elapsed);
+  $('session-caption').textContent = `Step ${g.index + 1} of ${g.total}: ${g.title}`;
+  $('session-explain').textContent = g.caption;
+  const pctDone = Math.min(100, Math.round((session.elapsed / SESSION_MS) * 100));
+  ($('session-progress').firstElementChild as HTMLElement).style.width = `${pctDone}%`;
+  $('session-progress').setAttribute('aria-valuenow', String(pctDone));
+  renderSessionStrip(sessionStats.strip());
+}
+
+function figureLoop() {
+  if (!session) return;
+  const p = Math.min(SESSION_MS, performance.now() - sessionStart);
+  const pose = scriptedPose(p);
+  const away = pose.away ? 1 : 0;
+  const label = away ? 'Looking away' : pose.slouch > 0.5 ? 'Slouching' : pose.forward > 0.5 ? 'Head forward' : 'Upright';
+  const kind = $('hero').dataset.kind;
+  const css = getComputedStyle(document.documentElement);
+  const tone = css.getPropertyValue(kind === 'issue' ? '--bad' : kind === 'notice' ? '--warn' : '--good').trim();
+  drawFigure($('sample-figure') as HTMLCanvasElement, { forward: pose.forward, slouch: pose.slouch, away }, tone, label, Math.sin(p / 700) * 0.5);
+  figureFrame = requestAnimationFrame(figureLoop);
+}
+
+function showEnd(stats: SessionStats) {
+  const pct = stats.pct;
+  $('end-score').textContent = pct === null ? 'Sample session finished.' : `You sat well for ${pct}% of the session.`;
+  const items = ['The app learned your normal posture first, then watched for changes.', ...stats.nudges.map((n) => `It nudged you: ${n}`)];
+  const fix = stats.topCause;
+  if (fix) items.push(`Top fix: ${ISSUE_FIX[fix](1)}`);
+  $('end-list').replaceChildren(...items.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  $('session-end').hidden = false;
+}
+
 function stopSession(finished: boolean) {
   if (!session) return;
   clearInterval(sessionTimer);
+  cancelAnimationFrame(figureFrame);
+  const stats = sessionStats;
   session = null;
+  sessionStats = null;
   lastSnap = engine.snapshot;
-  if (finished) showBanner('Sample session finished. Nothing was saved.');
-  else $('banner').hidden = true;
+  $('banner').hidden = true;
+  if (finished && stats) showEnd(stats);
+  renderData(true);
   render();
 }
 
@@ -398,24 +440,27 @@ function playSession() {
   if (wanted) stop(false);
   if (sampleMode.active) exitSample();
   $('banner').hidden = true;
+  $('session-end').hidden = true;
   setView('live');
   session = new SampleSession({ ...defaultSettings(), sounds: settings.sounds, notifications: settings.notifications });
-  sessionTally = { good: 0, bad: 0, byCause: {} };
+  sessionStats = new SessionStats(SESSION_MS);
   lastSnap = session.last;
   sessionStart = performance.now();
   sessionTimer = window.setInterval(() => {
     if (!session) return;
     const snaps = session.advanceTo(performance.now() - sessionStart);
-    for (const sn of snaps) handleSnapshot(sn, true);
+    snaps.forEach((sn, i) => handleSnapshot(sn, true, session!.elapsed - (snaps.length - 1 - i) * STEP_MS));
     if (session.done) stopSession(true);
     else render();
   }, 250);
   render();
+  figureFrame = requestAnimationFrame(figureLoop);
 }
 
 async function enterSample() {
   if (sampleMode.active) return;
   if (session) stopSession(false);
+  $('session-end').hidden = true;
   before = { view, range };
   await sampleMode.enter();
   range = '7d';
@@ -453,6 +498,9 @@ function bind() {
   $('btn-camera').addEventListener('click', () => (wanted ? stop() : void start()));
   for (const id of ['btn-sample', 'guide-sample', 'stats-sample', 'report-sample']) $(id).addEventListener('click', () => void enterSample());
   for (const id of ['btn-play-session', 'guide-play']) $(id).addEventListener('click', () => (session ? stopSession(false) : playSession()));
+  $('end-sample').addEventListener('click', () => void enterSample());
+  $('end-camera').addEventListener('click', () => void start());
+  $('end-dismiss').addEventListener('click', () => ($('session-end').hidden = true));
   $('btn-exit-sample').addEventListener('click', exitSample);
   const setDetails = (on: boolean) => {
     $('main').dataset.details = on ? 'on' : 'off';
