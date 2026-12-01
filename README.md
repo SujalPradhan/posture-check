@@ -15,12 +15,22 @@ Live: https://posture-check-602.pages.dev
 
 - `npm run check` type check
 - `npm test` unit tests (node:test via tsx)
-- `npm run test:browser` build, then headless Playwright test with a fake camera
+- `npm run test:browser` build, then headless Playwright test with a fake camera. Screenshots go to `./test-output` (gitignored); set `POSTURE_SHOTS` and `POSTURE_REPORT_SHOTS` to change that
+
+## History and report
+
+History is stored in IndexedDB as one record per minute (seconds good, seconds per issue, cannot assess, away, blinks, incomplete blinks, face touches, breaks, 20-20-20 done and missed) and kept for 90 days. Calibration and settings stay in localStorage. Export as JSON or CSV, or clear everything, from the Stats view.
+
+The Stats view shows good posture for the last hour, 4 hours, today or 7 days, a trend chart, the causes of bad posture and eye, sitting and face-touch summaries. The Report view turns the stored numbers into plain-language advice with fixed rules and templates on the device. It is general ergonomic guidance, not a medical diagnosis.
+
+Tracking only happens while the page is open. Data is saved at least every 30 seconds and when the page is hidden or closed.
+
+Advice rules (thresholds in `RULES` in `src/core/report.ts`): a report needs 20 min tracked and 10 min judged. Posture advice applies below 90% good with at least 5 min of bad posture; a cause is reported at 3 min or more and 15% or more of bad time. Low blink rate: 5 min or more watched and an average under 10 per minute, or 30% or more of the time under 8 per minute. Long sitting: an unbroken stretch of 60 min or more. Patterns: a drop of 15 points or more after an hour of the day, and a drop of 15 points or more in the last hour of sitting stretches of 90 min or more.
 
 ## Layout
 
-- `src/core/` pure logic with no DOM access: features, calibration, judge, blink detector, timers, face touch, spot-check schedule, history, engine
-- `src/vision.ts`, `src/ticker.ts`, `src/main.ts`, `src/ui.ts` camera, models and UI
+- `src/core/` pure logic with no DOM access: features, calibration, judge, blink detector, timers, face touch, spot-check schedule, engine, per-minute records (`minutes`), range stats (`insights`), advice rules (`report`), export, history store
+- `src/db.ts` IndexedDB backend, `src/vision.ts`, `src/ticker.ts`, `src/main.ts`, `src/ui.ts`, `src/stats-ui.ts` camera, models and UI
 
 The core takes plain landmark frames, so it can be reused wherever MediaPipe already runs.
 

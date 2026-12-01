@@ -17,6 +17,8 @@
     <div class="brand">
       <h1>Posture check</h1>
       <p class="privacy" id="privacy">Video stays on this device. Nothing is uploaded.</p>
+      <p class="privacy" id="background-note">Tracking only happens while this page is open. A minimised window or background tab keeps tracking at a lower rate. Closing the page stops it.</p>
+      <p class="resumed" id="resumed" role="status" hidden></p>
     </div>
     <div class="actions">
       <button id="btn-camera" class="primary">Start camera</button>
@@ -25,15 +27,22 @@
     </div>
   </header>
 
-  <main class="layout">
-    <section class="hero card" id="hero" data-kind="idle" aria-live="polite">
+  <nav class="tabs no-print" aria-label="Views">
+    <button class="tab" data-view="live" aria-pressed="true">Live</button>
+    <button class="tab" data-view="stats" aria-pressed="false">Stats</button>
+    <button class="tab" data-view="report" aria-pressed="false">Report</button>
+    <div class="seg" id="range-bar" role="group" aria-label="Time range" hidden></div>
+  </nav>
+
+  <main class="layout" id="main" data-view="live">
+    <section class="hero card" data-v="live" id="hero" data-kind="idle" aria-live="polite">
       <div class="hero-label">Status</div>
       <div class="hero-text" id="hero-text">Camera is off</div>
       <div class="hero-sub" id="hero-sub">Start the camera, then sit upright and calibrate for 10 seconds.</div>
       <div class="progress" id="calib-progress" hidden><div></div></div>
     </section>
 
-    <section class="preview card">
+    <section data-v="live" class="preview card">
       <div class="video-wrap" id="video-wrap">
         <video id="video" playsinline muted autoplay></video>
         <canvas id="overlay"></canvas>
@@ -45,42 +54,31 @@
       </div>
     </section>
 
-    <section class="checks" aria-label="Posture checks">
+    <section data-v="live" class="checks" aria-label="Posture checks">
       <h2>Posture</h2>
       <p class="note">Each value is a change from your own baseline. Forward head is not a clinical measurement.</p>
       <div class="cards" id="check-cards"></div>
     </section>
 
-    <section class="card eyes" aria-label="Eyes">
+    <section data-v="live" class="card eyes" aria-label="Eyes">
       <h2>Eyes</h2>
       <div class="stats" id="eye-stats"></div>
       <p class="note" id="eye-note"></p>
     </section>
 
-    <section class="card timers" aria-label="Timers">
+    <section data-v="live" class="card timers" aria-label="Timers">
       <h2>Timers</h2>
       <div class="stats" id="timer-stats"></div>
     </section>
 
-    <section class="card timeline-card" aria-label="Today">
+    <section data-v="live" class="card timeline-card" aria-label="Today">
       <h2>Today</h2>
       <canvas id="timeline" height="34"></canvas>
       <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
       <div class="legend"><i class="dot good"></i>Good <i class="dot issue"></i>Issue <i class="dot away"></i>Away</div>
     </section>
 
-    <section class="card history" aria-label="History">
-      <h2>History</h2>
-      <div class="stats" id="today-stats"></div>
-      <table id="history-table"><thead><tr><th>Day</th><th>Good</th><th>Blinks/min</th><th>Breaks</th><th>Touches</th></tr></thead><tbody></tbody></table>
-      <div class="row">
-        <button id="btn-export">Export JSON</button>
-        <button id="btn-clear" class="danger">Clear all</button>
-      </div>
-      <p class="note">Stored only in this browser.</p>
-    </section>
-
-    <section class="card settings" aria-label="Settings">
+    <section data-v="live" class="card settings" aria-label="Settings">
       <h2>Settings</h2>
       <div class="field"><label for="set-sens">Sensitivity <output id="out-sens"></output></label><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" /></div>
       <div class="field"><label for="set-mode">Mode</label>
@@ -96,6 +94,57 @@
           <label class="switch"><input type="checkbox" id="set-sounds" /> Sounds</label>
         </div></fieldset>
     </section>
+
+    <section class="card score" data-v="stats" aria-label="Good posture">
+      <h2>Good posture <span id="score-range"></span></h2>
+      <div class="score-row">
+        <div class="score-num" id="score-num">-</div>
+        <div class="score-side" id="score-side"></div>
+      </div>
+    </section>
+
+    <section class="card trend" data-v="stats" aria-label="Good posture over time">
+      <h2>Good posture over time</h2>
+      <div id="trend-chart"></div>
+      <p class="note" id="trend-caption"></p>
+    </section>
+
+    <section class="card causes" data-v="stats" aria-label="What made it bad">
+      <h2>What made it bad</h2>
+      <div id="cause-list"></div>
+    </section>
+
+    <section class="card side-stats" data-v="stats" aria-label="Eyes, sitting and face touches">
+      <h2>Eyes</h2>
+      <div class="stats" id="eye-summary"></div>
+      <h2 class="gap">Sitting and breaks</h2>
+      <div class="stats" id="sit-summary"></div>
+      <h2 class="gap">Face touches</h2>
+      <div class="stats" id="touch-summary"></div>
+    </section>
+
+    <section class="card history" data-v="stats" aria-label="Daily history and data">
+      <h2>Daily history</h2>
+      <table id="history-table"><thead><tr><th>Day</th><th>Good</th><th>Blinks/min</th><th>Breaks</th><th>Touches</th></tr></thead><tbody></tbody></table>
+      <div class="row">
+        <button id="btn-export">Export JSON</button>
+        <button id="btn-export-csv">Export CSV</button>
+        <button id="btn-clear" class="danger">Clear all</button>
+      </div>
+      <p class="note" id="store-note">Stored only in this browser, kept for 90 days. Tracking only happens while this page is open.</p>
+    </section>
+
+    <section class="card report" data-v="report" id="report" aria-label="Posture report">
+      <div class="report-head">
+        <h2>Report</h2>
+        <div class="row no-print">
+          <button id="btn-copy-report">Copy report</button>
+          <button id="btn-print-report">Print</button>
+        </div>
+      </div>
+      <div id="report-body"></div>
+    </section>
+
   </main>
 </body>
 </html>

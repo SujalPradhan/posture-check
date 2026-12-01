@@ -2,7 +2,8 @@ import { CHECKS } from './core/checks.ts';
 import { CHECK_IDS } from './core/types.ts';
 import type { CheckView, Snapshot } from './core/engine.ts';
 import type { Settings } from './core/settings.ts';
-import { summarize, type DayRecord } from './core/history.ts';
+import type { MinuteRec } from './core/minutes.ts';
+import { badSeconds } from './core/minutes.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -12,7 +13,7 @@ export const mmss = (ms: number) => {
 };
 export const minutes = (ms: number) => `${Math.floor(ms / 60_000)} min`;
 
-function stat(label: string, value: string, sub = '', warn = false) {
+export function stat(label: string, value: string, sub = '', warn = false) {
   const d = document.createElement('div');
   d.className = warn ? 'stat warn' : 'stat';
   d.innerHTML = '<div class="stat-label"></div><div class="stat-value"></div><div class="stat-sub"></div>';
@@ -116,7 +117,7 @@ export function renderTimers(s: Snapshot, set: Settings, spot: boolean, extraMs:
   );
 }
 
-export function renderTimeline(day: DayRecord | null) {
+export function renderTimeline(today: MinuteRec[], dayStart: number) {
   const c = $('timeline') as HTMLCanvasElement;
   const w = c.clientWidth || 600, h = 34;
   if (c.width !== w) c.width = w;
@@ -126,49 +127,20 @@ export function renderTimeline(day: DayRecord | null) {
   ctx.clearRect(0, 0, w, h);
   const cells = 288;
   const cw = w / cells;
+  const sums = Array.from({ length: cells }, () => ({ g: 0, b: 0, a: 0 }));
+  for (const r of today) {
+    const i = Math.floor((r.t - dayStart) / 300_000);
+    if (i < 0 || i >= cells) continue;
+    sums[i].g += r.good;
+    sums[i].b += badSeconds(r);
+    sums[i].a += r.away;
+  }
   const col = { g: css.getPropertyValue('--good'), b: css.getPropertyValue('--bad'), a: css.getPropertyValue('--away') };
-  for (let i = 0; i < cells; i++) {
-    let g = 0, b = 0, a = 0;
-    for (let m = i * 5; m < i * 5 + 5; m++) {
-      const k = day?.timeline[m];
-      if (k) { g += k.g; b += k.b; a += k.a; }
-    }
-    if (!(g || b || a)) continue;
+  sums.forEach(({ g, b, a }, i) => {
+    if (!(g || b || a)) return;
     ctx.fillStyle = b > g && b >= a ? col.b : g >= a ? col.g : col.a;
     ctx.fillRect(Math.floor(i * cw), 0, Math.ceil(cw), h);
-  }
-}
-
-export function renderHistory(days: Record<string, DayRecord>, today: string) {
-  const sum = summarize(days[today] ?? { date: today, goodMs: 0, issueMs: 0, awayMs: 0, byCheck: {}, blinks: 0, incomplete: 0, observedMs: 0, breaks: 0, touches: 0, timeline: {} });
-  $('today-stats').replaceChildren(
-    stat('Good posture', sum.goodPct === null ? '-' : `${sum.goodPct}%`, 'Today'),
-    stat('Blinks per minute', sum.blinksPerMin === null ? '-' : String(sum.blinksPerMin), 'Today'),
-    stat('Breaks', String(sum.breaks), 'Today'),
-    stat('Face touches', String(sum.touches), 'Today'),
-    stat('Tracked', `${sum.trackedMin} min`, 'Today'),
-  );
-  const body = document.querySelector('#history-table tbody')!;
-  body.replaceChildren();
-  const keys = Object.keys(days).sort().reverse().slice(0, 7);
-  if (!keys.length) {
-    const tr = document.createElement('tr');
-    const td = document.createElement('td');
-    td.colSpan = 5;
-    td.textContent = 'Nothing recorded yet.';
-    tr.append(td);
-    body.append(tr);
-  }
-  for (const k of keys) {
-    const s = summarize(days[k]);
-    const tr = document.createElement('tr');
-    for (const v of [k, s.goodPct === null ? '-' : `${s.goodPct}%`, s.blinksPerMin === null ? '-' : String(s.blinksPerMin), String(s.breaks), String(s.touches)]) {
-      const td = document.createElement('td');
-      td.textContent = v;
-      tr.append(td);
-    }
-    body.append(tr);
-  }
+  });
 }
 
 export function syncSettingsForm(s: Settings) {

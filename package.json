@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit",
     "test": "perl -e 'alarm 120; exec @ARGV' tsx --test tests/*.test.ts",
-    "test:browser": "npm run build && perl -e 'alarm 300; exec @ARGV' tsx tests/browser.ts",
+    "test:browser": "npm run build && perl -e 'alarm 420; exec @ARGV' tsx tests/browser.ts",
     "deploy": "npm run build && CLOUDFLARE_ACCOUNT_ID=7e87100058e33fa6c8d90aa89fa05b01 npx --yes wrangler@4.156.0 pages deploy dist --project-name posture-check --branch main --commit-dirty=true"
   },
   "dependencies": {

@@ -6,7 +6,6 @@ import type { DayRecord } from './core/history.ts';
 const SETTINGS = 'pc.settings.v1';
 const BASELINE = 'pc.baseline.v1';
 const HISTORY = 'pc.history.v1';
-const MAX_DAYS = 60;
 
 function read<T>(key: string): T | null {
   try {
@@ -34,17 +33,19 @@ export function loadBaseline(): Baseline | null {
 }
 export const saveBaseline = (b: Baseline) => write(BASELINE, b);
 
-export const loadHistory = (): Record<string, DayRecord> => read<Record<string, DayRecord>>(HISTORY) ?? {};
+export const loadLegacyHistory = (): Record<string, DayRecord> | null => read<Record<string, DayRecord>>(HISTORY);
 
-export function saveHistory(h: Record<string, DayRecord>) {
-  const keys = Object.keys(h).sort();
-  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_DAYS))) delete h[k];
-  write(HISTORY, h);
+export function dropLegacyHistory() {
+  try {
+    localStorage.removeItem(HISTORY);
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 export function clearAll() {
   try {
-    for (const k of [SETTINGS, BASELINE, HISTORY]) localStorage.removeItem(k);
+    for (const k of [SETTINGS, BASELINE, HISTORY, 'pc.autostart']) localStorage.removeItem(k);
   } catch {
     /* storage unavailable */
   }

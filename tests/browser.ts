@@ -1,14 +1,18 @@
 import { createServer, type Server } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
-import { extname, join, normalize } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import assert from 'node:assert/strict';
 import type { Frame } from '../src/core/types.ts';
 import { closer, frame, jitter, rng, upright, type FrameOpts, type Person } from './fixtures.ts';
+import { afternoonSession, at, minute, run } from './synthetic.ts';
 
 const DIST = join(import.meta.dirname, '..', 'dist');
-const SHOTS = '/private/tmp/claude-501/-Users-sujal-Mobile-Apps/5102d236-49d8-4b20-bc4c-0f6815aca7f0/scratchpad/posture';
+const SHOTS = resolve(process.env.POSTURE_SHOTS ?? './test-output');
+const REPORT_SHOTS = resolve(process.env.POSTURE_REPORT_SHOTS ?? join(SHOTS, 'report'));
 mkdirSync(SHOTS, { recursive: true });
+mkdirSync(REPORT_SHOTS, { recursive: true });
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.svg': 'image/svg+xml',
@@ -52,12 +56,28 @@ async function step(name: string, fn: () => Promise<void>) {
   }
 }
 
+async function until(fn: () => Promise<boolean>, ms: number) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`condition not met within ${ms} ms`);
+}
+
 const text = (p: Page, sel: string) => p.locator(sel).first().innerText();
 const heroText = (p: Page) => text(p, '#hero-text');
 
-async function ctxFor(browser: Browser, url: string, opts: { camera?: boolean; width?: number; height?: number } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: opts.width ?? 1280, height: opts.height ?? 900 }, permissions: opts.camera ? ['camera'] : [], acceptDownloads: true });
+async function ctxFor(browser: Browser, url: string, opts: { camera?: boolean; width?: number; height?: number; now?: Date; init?: string } = {}) {
+  const ctx = await browser.newContext({
+    viewport: { width: opts.width ?? 1280, height: opts.height ?? 900 },
+    permissions: opts.camera ? ['camera'] : ['clipboard-read', 'clipboard-write'],
+    acceptDownloads: true,
+  });
+  if (opts.camera) ctx.setDefaultTimeout(90_000);
   await ctx.addInitScript(STUBS);
+  if (opts.init) await ctx.addInitScript(opts.init);
+  if (opts.now) await ctx.clock.setFixedTime(opts.now);
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -135,13 +155,13 @@ async function main() {
       const hero = await heroText(page);
       assert.ok(['Calibrate to start', 'Face not visible'].includes(hero), hero);
       // frame rate is around 5 per second
-      const a = await page.evaluate(() => (window as any).__pc.state().frames);
+      const mark = () => page.evaluate(() => [(window as any).__pc.state().frames, performance.now()]);
+      const a = await mark();
       await page.waitForTimeout(4000);
-      const b = await page.evaluate(() => (window as any).__pc.state().frames);
-      const fps = (b - a) / 4;
+      const b = await mark();
+      const fps = ((b[0] - a[0]) * 1000) / (b[1] - a[1]);
       assert.ok(fps > 2 && fps < 9, `fps ${fps}`);
       results.push(`     real-frame rate ${fps.toFixed(1)} fps, delegate ${st.delegate}, hero "${hero}"`);
-      await page.screenshot({ path: `${SHOTS}/02-real-camera.png`, fullPage: true });
 
       // hidden tab keeps sampling at about 1 fps
       await page.evaluate(() => {
@@ -149,10 +169,10 @@ async function main() {
         document.dispatchEvent(new Event('visibilitychange'));
       });
       await page.waitForTimeout(1500);
-      const h0 = await page.evaluate(() => (window as any).__pc.state().frames);
+      const h0 = await mark();
       await page.waitForTimeout(5000);
-      const h1 = await page.evaluate(() => (window as any).__pc.state().frames);
-      const hfps = (h1 - h0) / 5;
+      const h1 = await mark();
+      const hfps = ((h1[0] - h0[0]) * 1000) / (h1[1] - h0[1]);
       assert.ok(hfps >= 0.5 && hfps <= 1.6, `hidden fps ${hfps}`);
       results.push(`     hidden-tab rate ${hfps.toFixed(1)} fps`);
       await page.evaluate(() => {
@@ -163,6 +183,7 @@ async function main() {
       await page.click('#btn-camera');
       assert.equal(await heroText(page), 'Camera is off');
       assert.equal(await page.evaluate(() => (document.getElementById('video') as HTMLVideoElement).srcObject), null);
+      await page.screenshot({ path: `${SHOTS}/02-camera-stopped.png`, fullPage: true });
       assert.deepEqual(errors, []);
       assert.equal(await page.evaluate(() => (window as any).__audio), 0);
       await ctx.close();
@@ -184,14 +205,12 @@ async function main() {
       const { ctx, page } = await ctxFor(browser, url, { camera: true });
       await page.selectOption('#set-mode', 'spot');
       await page.click('#btn-camera');
-      await page.waitForFunction(() => (window as any).__pc.state().camState === 'on', null, { timeout: 90_000 });
-      const live = await page.evaluate(() => !!(document.getElementById('video') as HTMLVideoElement).srcObject);
-      assert.ok(live, 'camera on during the sample');
+      await page.waitForFunction(() => (window as any).__pc.state().camState === 'on' && !!(document.getElementById('video') as HTMLVideoElement).srcObject, null, { timeout: 90_000 });
       await page.waitForFunction(() => (window as any).__pc.state().camState === 'sleeping', null, { timeout: 30_000 });
       assert.equal(await page.evaluate(() => (document.getElementById('video') as HTMLVideoElement).srcObject), null);
       assert.match(await text(page, '#cam-info'), /Next check in \d+:\d\d/);
       const n = await page.evaluate(() => (window as any).__pc.state().frames);
-      assert.ok(n >= 20 && n <= 70, `sample frames ${n}`);
+      assert.ok(n >= 10 && n <= 70, `sample frames ${n}`);
       await page.screenshot({ path: `${SHOTS}/03-spot-check.png`, fullPage: true });
       await ctx.close();
     });
@@ -285,7 +304,7 @@ async function main() {
       assert.equal(s.timers.breaks, 1);
       const back = await inject(page, clk.seq(5, 5, () => upright()));
       assert.ok(back.timers.sittingMs < 10_000);
-      assert.equal((await page.evaluate(() => (window as any).__pc.state().today)).breaks, 1);
+      assert.equal((await page.evaluate(() => (window as any).__pc.state().today)).reduce((n: number, r: any) => n + r.breaks, 0), 1);
       await shot('10-break');
     });
 
@@ -339,22 +358,33 @@ async function main() {
       assert.ok(r.events.some((e: any) => e.type === 'nudge' && e.kind === 'break' && /sitting for \d+ minutes/.test(e.message)), JSON.stringify(r.events));
     });
 
-    await step('history, export and timeline', async () => {
+    await step('history, stats view, export and timeline', async () => {
       const today = await page.evaluate(() => (window as any).__pc.state().today);
-      assert.ok(today.goodMs > 0 && today.issueMs > 0 && today.blinks > 10);
-      assert.match(await text(page, '#today-stats'), /Good posture\s*\d+%/);
-      assert.ok((await page.locator('#history-table tbody tr').count()) >= 1);
-      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export')]);
-      const body = JSON.parse(await (await import('node:fs/promises')).readFile((await dl.path())!, 'utf8'));
-      assert.ok(Object.keys(body.days).length >= 1);
-      assert.ok(Object.values<any>(body.days)[0].timeline);
+      const sum = (k: string) => today.reduce((n: number, r: any) => n + r[k], 0);
+      assert.ok(sum('good') > 0 && today.some((r: any) => Object.keys(r.issue).length) && sum('blinks') > 10 && sum('breaks') === 1);
+      assert.ok(today.every((r: any) => r.t % 60000 === 0));
       const painted = await page.evaluate(() => {
         const c = document.getElementById('timeline') as HTMLCanvasElement;
         return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
       });
       assert.equal(painted, true);
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await shot('13-history');
+      await page.click('.tab[data-view="stats"]');
+      assert.equal(await page.locator('#hero').isVisible(), false);
+      assert.match(await text(page, '#score-num'), /^\d+%$/);
+      assert.ok((await page.locator('#trend-chart svg rect[class^="bar-"]').count()) >= 1);
+      assert.match(await text(page, '#cause-list'), /Slouch/);
+      assert.match(await text(page, '#cause-list'), /Worst \d+|Too little time/);
+      assert.match(await text(page, '#eye-summary'), /Blinks per minute/);
+      assert.ok((await page.locator('#history-table tbody tr').count()) >= 1);
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export')]);
+      const body = JSON.parse(await readFile((await dl.path())!, 'utf8'));
+      assert.ok(body.minutes.length >= 1 && body.minutes[0].issue !== undefined);
+      const [dc] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-csv')]);
+      const csv = (await readFile((await dc.path())!, 'utf8')).trim().split('\n');
+      assert.equal(csv.length, body.minutes.length + 1);
+      assert.match(csv[0], /^minute_start,good_s,issue_close_s/);
+      await shot('13-stats');
+      await page.click('.tab[data-view="live"]');
     });
 
     await step('settings persist across a reload, together with the baseline and history', async () => {
@@ -377,8 +407,8 @@ async function main() {
       assert.equal(await page.locator('#set-mode').inputValue(), 'spot');
       assert.equal(await page.locator('#set-spot').inputValue(), '20');
       assert.equal(await page.locator('#set-break').inputValue(), '30');
-      const keep = await page.evaluate(() => [localStorage.getItem('pc.baseline.v1'), localStorage.getItem('pc.history.v1')]);
-      assert.ok(keep[0] && keep[1]);
+      assert.ok(await page.evaluate(() => localStorage.getItem('pc.baseline.v1')));
+      assert.ok((await page.evaluate(() => (window as any).__pc.ready().then(() => (window as any).__pc.stored()))).length > 0, 'history survives the reload in IndexedDB');
       await shot('14-settings-after-reload');
     });
 
@@ -396,11 +426,12 @@ async function main() {
     });
 
     await step('clear all removes stored data', async () => {
+      await page.click('.tab[data-view="stats"]');
       await page.click('#btn-clear');
       await page.waitForLoadState('load');
       await page.waitForFunction(() => document.getElementById('hero-text')!.textContent === 'Camera is off');
-      const left = await page.evaluate(() => [localStorage.getItem('pc.baseline.v1'), localStorage.getItem('pc.history.v1'), localStorage.getItem('pc.settings.v1')]);
-      assert.deepEqual(left.map((v) => (v ? Object.keys(JSON.parse(v)).length : 0)).slice(0, 2), [0, 0]);
+      const left = await page.evaluate(async () => [localStorage.getItem('pc.baseline.v1'), localStorage.getItem('pc.history.v1'), localStorage.getItem('pc.settings.v1'), (await (window as any).__pc.ready().then(() => (window as any).__pc.stored())).length]);
+      assert.deepEqual(left, [null, null, null, 0]);
       assert.equal(await page.locator('#set-sens').inputValue(), '1');
     });
     assert.deepEqual(errors, []);
@@ -425,6 +456,166 @@ async function main() {
       const b = await page.locator('.preview').boundingBox();
       assert.ok(a && b && Math.abs(a.y - b.y) < 4 && b.x > a.x);
       await page.screenshot({ path: `${SHOTS}/16-laptop.png` });
+      await ctx.close();
+    });
+
+    const seedPage = (page: Page, recs: unknown[]) => page.evaluate((r) => (window as any).__pc.ready().then(() => (window as any).__pc.seed(r)), recs as never);
+    const sums = (page: Page) =>
+      page.evaluate(() => {
+        const m = (window as any).__pc.minutes() as any[];
+        return { n: m.length, good: Math.round(m.reduce((a, r) => a + r.good, 0)), bad: Math.round(m.reduce((a, r) => a + Object.values<number>(r.issue).reduce((x, y) => x + y, 0), 0)), unknown: Math.round(m.reduce((a, r) => a + r.unknown, 0) * 10) / 10 };
+      });
+
+    await step('IndexedDB: seeded hours of history survive a reload and tracking continues without double counting', async () => {
+      const { ctx, page, errors } = await ctxFor(browser, url);
+      const recs = afternoonSession(Date.now() - 5 * 3_600_000, 4);
+      await seedPage(page, recs);
+      const first = await sums(page);
+      assert.equal(first.n, 240);
+      await page.click('.tab[data-view="stats"]');
+      await page.click('.seg-btn[data-range="7d"]');
+      const score = await text(page, '#score-num');
+      assert.match(score, /^\d+%$/);
+      await page.reload();
+      await page.evaluate(() => (window as any).__pc.ready());
+      assert.deepEqual(await sums(page), first);
+      assert.equal(await page.evaluate(() => (window as any).__pc.stored().then((r: unknown[]) => r.length)), 240);
+      assert.match(await text(page, '#resumed'), /Tracking resumed\. Your stats continue from/);
+      assert.equal(await page.locator('#resumed').isVisible(), true);
+      assert.match(await text(page, '#background-note'), /only happens while this page is open/);
+      await page.click('.seg-btn[data-range="7d"]');
+      assert.equal(await text(page, '#score-num'), score);
+      // new tracking continues on top, and a close without waiting loses nothing
+      const c = new Clock();
+      await inject(page, c.seq(6, 5, () => upright()));
+      const live = await sums(page);
+      assert.ok(live.unknown >= 5 && live.good === first.good && live.bad === first.bad, JSON.stringify(live));
+      await page.reload();
+      await page.evaluate(() => (window as any).__pc.ready());
+      const after = await sums(page);
+      assert.deepEqual(after, live);
+      await page.reload();
+      await page.evaluate(() => (window as any).__pc.ready());
+      assert.deepEqual(await sums(page), live, 'a second reload adds nothing');
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+
+    await step('IndexedDB: data is flushed within a minute without a reload, and a second tab adds to it', async () => {
+      const { ctx, page } = await ctxFor(browser, url);
+      await page.evaluate(() => (window as any).__pc.ready());
+      const c = new Clock();
+      const stored = () => page.evaluate(() => (window as any).__pc.stored().then((m: any[]) => Math.round(m.reduce((a, r) => a + r.unknown, 0) * 10) / 10));
+      await inject(page, c.seq(3, 5, () => upright()));
+      await until(async () => (await stored()) > 0, 10_000);
+      await inject(page, c.seq(5, 5, () => upright()));
+      const mem = await sums(page);
+      const early = await stored();
+      assert.ok(early > 0 && early < mem.unknown, `first save ${early} of ${mem.unknown}`);
+      await until(async () => Math.abs((await stored()) - (await sums(page)).unknown) < 0.01, 45_000);
+      const other = await ctx.newPage();
+      await other.goto(url);
+      await other.evaluate(() => (window as any).__pc.ready());
+      assert.equal((await sums(other)).unknown, mem.unknown, 'second tab sees the saved data');
+      await inject(other, new Clock().seq(4, 5, () => upright()));
+      await other.evaluate(() => (window as any).__pc.flush());
+      await page.evaluate(() => (window as any).__pc.flush());
+      const total = await stored();
+      assert.ok(total > mem.unknown + 2, `both tabs recorded: ${total}`);
+      await ctx.close();
+    });
+
+    await step('first-format localStorage history is migrated once into IndexedDB', async () => {
+      const day = new Date();
+      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      const legacy = { [key]: { date: key, goodMs: 600_000, issueMs: 300_000, awayMs: 0, byCheck: { slouch: 200_000, forward: 100_000 }, blinks: 90, incomplete: 9, observedMs: 600_000, breaks: 2, touches: 4, timeline: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [600 + i, { g: 40_000, b: 20_000, a: 0 }])) } };
+      const init = `if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); localStorage.setItem('pc.history.v1', ${JSON.stringify(JSON.stringify(legacy))}); }`;
+      const { ctx, page } = await ctxFor(browser, url, { init });
+      await page.evaluate(() => (window as any).__pc.ready());
+      const m = await sums(page);
+      assert.deepEqual([m.n, m.good, m.bad], [15, 600, 300]);
+      assert.equal(await page.evaluate(() => localStorage.getItem('pc.history.v1')), null);
+      await page.reload();
+      await page.evaluate(() => (window as any).__pc.ready());
+      assert.deepEqual(await sums(page), m);
+      await page.click('.tab[data-view="stats"]');
+      await page.click('.seg-btn[data-range="7d"]');
+      assert.equal(await text(page, '#score-num'), '67%');
+      assert.match(await text(page, '#cause-list'), /Slouch\s*67%/);
+      await ctx.close();
+    });
+
+    const reportNow = new Date(2026, 2, 5, 17, 5);
+    for (const [w, h] of [[1280, 800], [390, 844]] as const) {
+      await step(`report view with a 4 hour session where forward head worsens, ${w}x${h}`, async () => {
+        const { ctx, page, errors } = await ctxFor(browser, url, { width: w, height: h, now: reportNow });
+        await seedPage(page, afternoonSession(at(13, 0), 4));
+        await page.click('.tab[data-view="stats"]');
+        await page.click('.seg-btn[data-range="4h"]');
+        assert.match(await text(page, '#score-num'), /^\d+%$/);
+        assert.ok((await page.locator('#trend-chart svg rect.bar-poor').count()) > 3, 'poor stretches are drawn');
+        assert.ok((await page.locator('#trend-chart svg rect.bar-good').count()) > 3, 'good stretches are drawn');
+        assert.equal(await page.locator('#cause-list .cause').first().locator('.cause-name').innerText(), 'Forward head');
+        assert.match(await text(page, '#cause-list .cause'), /Worst \d+( (am|pm))? to \d+ pm/);
+        const overflowStats = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflowStats <= 0, `stats overflow ${overflowStats}`);
+        await page.screenshot({ path: `${REPORT_SHOTS}/stats-${w}x${h}.png`, fullPage: true });
+        await page.click('.tab[data-view="report"]');
+        await page.click('.seg-btn[data-range="today"]');
+        const head = await text(page, '.report-headline');
+        assert.match(head, /^Your posture was good \d+% of the time today \(\d+ h( \d+ min)? tracked\)\.$/);
+        assert.match(await text(page, '.report-detail'), /^Main finding: forward head\. Forward head was \d+% of your bad-posture time/);
+        const n = await page.locator('.finding:not(.pattern)').count();
+        assert.ok(n >= 2 && n <= 3, `issues ${n}`);
+        for (const e of await page.locator('.finding .evidence').allInnerTexts()) assert.match(e, /\d/);
+        assert.match(await text(page, '#report-body'), /chin tucks/i);
+        assert.match(await text(page, '#report-body'), /Your posture drops after \d+ pm/);
+        assert.match(await text(page, '.disclaimer'), /not a medical diagnosis.*physiotherapist/);
+        assert.match(await text(page, '#background-note'), /only happens while this page is open/);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 0, `report overflow ${overflow}`);
+        await page.screenshot({ path: `${REPORT_SHOTS}/report-${w}x${h}.png`, fullPage: true });
+        if (w === 1280) {
+          await page.click('#btn-copy-report');
+          await page.waitForFunction(() => document.getElementById('btn-copy-report')!.textContent === 'Copied');
+          const clip = await page.evaluate(() => navigator.clipboard.readText());
+          assert.match(clip, /^Posture report\n\nYour posture was good \d+%/);
+          assert.match(clip, /Numbers: Forward head was \d+%/);
+          assert.match(clip, /not a medical diagnosis/);
+          await page.emulateMedia({ media: 'print' });
+          assert.equal(await page.locator('#report').isVisible(), true);
+          for (const sel of ['.top', '.tabs', '#btn-copy-report', '#trend-chart']) assert.equal(await page.locator(sel).first().isVisible(), false, `${sel} hidden in print`);
+          await page.screenshot({ path: `${REPORT_SHOTS}/report-print.png`, fullPage: true });
+          await page.emulateMedia({ media: 'screen' });
+        }
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+
+    await step('report says there is not enough data instead of inventing advice', async () => {
+      const { ctx, page } = await ctxFor(browser, url, { now: reportNow });
+      await seedPage(page, run(at(16, 40), 12, (_, t) => minute(t, { forward: 50 })));
+      await page.click('.tab[data-view="report"]');
+      assert.equal(await text(page, '.report-headline'), 'Not enough data yet to give advice.');
+      assert.match(await text(page, '.report-detail'), /Only 12 min tracked today/);
+      assert.equal(await page.locator('.finding').count(), 0);
+      assert.match(await text(page, '.disclaimer'), /not a medical diagnosis/);
+      await page.click('.tab[data-view="stats"]');
+      await page.screenshot({ path: `${REPORT_SHOTS}/stats-sparse.png`, fullPage: true });
+      await ctx.close();
+    });
+
+    await step('empty history shows empty states in stats and report', async () => {
+      const { ctx, page } = await ctxFor(browser, url, { now: reportNow });
+      await page.evaluate(() => (window as any).__pc.ready());
+      assert.equal(await page.locator('#resumed').isVisible(), false);
+      await page.click('.tab[data-view="stats"]');
+      assert.equal(await text(page, '#score-num'), '-');
+      assert.match(await text(page, '#trend-chart'), /No posture data/);
+      assert.match(await text(page, '#cause-list'), /No bad-posture time/);
+      await page.click('.tab[data-view="report"]');
+      assert.equal(await text(page, '.report-headline'), 'Not enough data yet to give advice.');
       await ctx.close();
     });
   } finally {

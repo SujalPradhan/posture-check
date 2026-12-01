@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { handOverlapsFace } from '../src/core/touch.ts';
 import { initialTouch, stepTouch, touchesLastHour } from '../src/core/touch.ts';
 import { defaultSpotCfg, initialSpot, requestSpot, stepSpot } from '../src/core/spot.ts';
-import { addAcct, dateKey, emptyDay, minuteOfDay, summarize } from '../src/core/history.ts';
 import { sanitizeSettings, defaultSettings } from '../src/core/settings.ts';
 import { estimateDistanceCm } from '../src/core/engine.ts';
 import type { Lm } from '../src/core/types.ts';
@@ -78,27 +77,6 @@ test('spot check: camera is wanted only while sampling, and a manual check pulls
   assert.equal(stepSpot(s, 30_000, defaultSpotCfg).event, 'start');
   const busy = stepSpot(s, 30_000, defaultSpotCfg).state;
   assert.equal(requestSpot(busy, 31_000), busy);
-});
-
-test('history: daily summary', () => {
-  let d = emptyDay('2026-01-01');
-  const a = { blinks: 0, incomplete: 0, observedMs: 0, breaks: 0, touches: 0 };
-  d = addAcct(d, 600, { ...a, dtMs: 30_000, kind: 'good' });
-  d = addAcct(d, 600, { ...a, dtMs: 10_000, kind: 'issue', issue: 'slouch' });
-  d = addAcct(d, 601, { ...a, dtMs: 20_000, kind: 'away' });
-  d = addAcct(d, 601, { ...a, dtMs: 60_000, kind: 'good', blinks: 14, incomplete: 2, observedMs: 60_000, touches: 1 });
-  d = addAcct(d, 602, { ...a, dtMs: 1000, kind: 'unknown', breaks: 1 });
-  const s = summarize(d);
-  assert.equal(s.goodPct, 90);
-  assert.equal(s.blinksPerMin, 14);
-  assert.equal(s.breaks, 1);
-  assert.equal(s.touches, 1);
-  assert.equal(d.byCheck.slouch, 10_000);
-  assert.deepEqual(d.timeline[600], { g: 30_000, b: 10_000, a: 0 });
-  assert.equal(summarize(emptyDay('x')).goodPct, null);
-  const when = new Date(2026, 2, 5, 14, 7).getTime();
-  assert.equal(dateKey(when), '2026-03-05');
-  assert.equal(minuteOfDay(when), 14 * 60 + 7);
 });
 
 test('settings are clamped and repaired', () => {

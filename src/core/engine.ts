@@ -25,6 +25,7 @@ export type EngineEvent =
   | { type: 'break' }
   | { type: 'touch' }
   | { type: 'twentyDone' }
+  | { type: 'twentySkipped' }
   | { type: 'calibrated'; baseline: Baseline }
   | { type: 'calibrationFailed'; valid: number };
 
@@ -89,6 +90,7 @@ export class Engine {
   private lastT: number | null = null;
   private irisDias: number[] = [];
   private stareNudged = false;
+  private twentyMissed = false;
   private lowNudged = false;
   private calibPending = false;
   private last: Snapshot | null = null;
@@ -203,6 +205,7 @@ export class Engine {
       breaks = 1;
       events.push({ type: 'break' });
       this.twenty = resetTwenty(this.twenty, t);
+      this.twentyMissed = false;
     }
     if (bs.event === 'remind') {
       events.push({ type: 'nudge', kind: 'break', message: `You have been sitting for ${Math.round(sittingMs(this.brk, t) / 60000)} minutes. Stand up and move.` });
@@ -212,8 +215,14 @@ export class Engine {
     const b0 = this.baseline?.f;
     const away = !!feat && isLookingAway({ yaw: feat.yaw, pitch: feat.pitch, baseYaw: b0?.yaw ?? null, basePitch: b0?.pitch ?? null, closedMs: bview.closedMs });
     if (st.twenty && continuous) {
+      const wasDue = this.twenty.phase === 'due';
       const tw = stepTwenty(this.twenty, t, present, away, defaultTwentyCfg);
       this.twenty = tw.state;
+      if (tw.event === 'prompt' && wasDue && !this.twentyMissed) {
+        this.twentyMissed = true;
+        events.push({ type: 'twentySkipped' });
+      }
+      if (tw.event === 'done' || (tw.event === 'prompt' && !wasDue)) this.twentyMissed = false;
       if (tw.event === 'prompt') events.push({ type: 'nudge', kind: 'twenty', message: 'Look at something about 6 m away for 20 seconds.' });
       if (tw.event === 'done') events.push({ type: 'twentyDone' });
     }
@@ -248,6 +257,8 @@ export class Engine {
       observedMs: eyesOn && present && dtMs <= 600 ? dtMs : 0,
       breaks,
       touches,
+      twentyDone: events.filter((e) => e.type === 'twentyDone').length,
+      twentySkipped: events.filter((e) => e.type === 'twentySkipped').length,
     };
 
     const snap: Snapshot = {
