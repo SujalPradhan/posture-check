@@ -37,6 +37,8 @@ export interface Finding {
   evidence: string;
   why: string;
   actions: string[];
+  /** The single most useful step, as one sentence. */
+  first: string;
   /** Fraction of tracked time affected, used to rank issues. */
   score: number;
 }
@@ -45,6 +47,8 @@ export interface Report {
   range: RangeId;
   enough: boolean;
   headline: string;
+  /** The single most useful step, as one sentence. */
+  action: string;
   detail: string;
   issues: Finding[];
   patterns: Finding[];
@@ -56,6 +60,7 @@ interface Group {
   ids: CheckId[];
   title: string;
   why: string;
+  first: string;
   actions: string[];
 }
 
@@ -63,6 +68,7 @@ const GROUPS: Group[] = [
   {
     id: 'forward', ids: ['forward'], title: 'Forward head',
     why: 'A head held ahead of your shoulders makes the neck and upper back muscles work harder, and they tire sooner.',
+    first: 'Sit back so your back touches the chair and tuck your chin a few times every hour.',
     actions: [
       'Do chin tucks: slide your chin straight back, hold 5 seconds, repeat 10 times, a few times a day.',
       'Raise the screen so the top of it is at eye level.',
@@ -72,6 +78,7 @@ const GROUPS: Group[] = [
   {
     id: 'pitch', ids: ['pitch'], title: 'Head down',
     why: 'Looking down for long stretches keeps the neck bent forward, which loads the back of the neck.',
+    first: 'Raise your screen so the top of it is at eye level.',
     actions: [
       'Raise the laptop on a stand or a stack of books and use a separate keyboard.',
       'With an external screen, put the top edge at eye level.',
@@ -81,6 +88,7 @@ const GROUPS: Group[] = [
   {
     id: 'slouch', ids: ['slouch'], title: 'Slouch',
     why: 'Sinking into the chair rounds the lower back and pulls the head forward, so the back muscles stop sharing the load.',
+    first: 'Slide your hips to the back of the seat and put a small cushion behind your lower back.',
     actions: [
       'Add lumbar support: a rolled towel or a chair with a lower back curve.',
       'Put both feet flat on the floor.',
@@ -90,6 +98,7 @@ const GROUPS: Group[] = [
   {
     id: 'shrug', ids: ['shrug'], title: 'Shoulders raised',
     why: 'Raised shoulders keep the neck and shoulder muscles switched on, and that builds tension over the day.',
+    first: 'Breathe out and let your shoulders drop each time you notice them creeping up.',
     actions: [
       'Breathe out and let your shoulders drop; check them every time you notice the alert.',
       'Lower the desk or chair, or set the armrests, so your elbows rest at about 90 degrees without lifting your shoulders.',
@@ -99,6 +108,7 @@ const GROUPS: Group[] = [
   {
     id: 'asymmetry', ids: ['tilt', 'lean', 'shoulderTilt'], title: 'Tilt or lean to one side',
     why: 'Holding the head or body to one side loads one side of the neck and back more than the other.',
+    first: 'Centre your screen and keyboard right in front of you.',
     actions: [
       'Centre the screen and keyboard in front of you.',
       'Check the mouse position: close to your body and at keyboard height, so you do not reach or lean to use it.',
@@ -108,6 +118,7 @@ const GROUPS: Group[] = [
   {
     id: 'close', ids: ['close'], title: 'Sitting too close',
     why: 'Sitting close to the screen makes you lean in, and it strains the eyes.',
+    first: "Sit about an arm's length from the screen.",
     actions: [
       'Sit about an arm\'s length from the screen.',
       'Increase the text size or zoom instead of moving closer.',
@@ -119,6 +130,7 @@ const LOW_BLINK = {
   id: 'blink',
   title: 'Low blink rate',
   why: 'People blink less when they stare at a screen, and that dries the eyes and tires them.',
+  first: 'Every 20 minutes, look at something far away for 20 seconds and blink fully a few times.',
   actions: [
     'Blink deliberately and fully a few times each time you notice it.',
     'Follow 20-20-20: every 20 minutes, look at something about 6 m away for 20 seconds.',
@@ -130,6 +142,7 @@ const LONG_SITTING = {
   id: 'sitting',
   title: 'Long unbroken sitting',
   why: 'Staying in one position for a long time stiffens the back and hips and slows circulation.',
+  first: 'Stand up and walk for 2 minutes every 45 minutes.',
   actions: ['Walk for 2 minutes every 45 minutes.', 'Stand up for calls or when you read.'],
 };
 
@@ -171,6 +184,7 @@ function postureFindings(recs: MinuteRec[], tot: ReturnType<typeof totals>): Fin
       title: g.title,
       evidence: `${g.title} was ${r0(share)}% of your bad-posture time (${fmtDur(sec)} of ${fmtDur(tot.badS)})${parts}${w ? `, mostly ${w.label}` : ''}.`,
       why: g.why,
+      first: g.first,
       actions: g.actions,
       score: sec / tot.assessedS,
     });
@@ -190,6 +204,7 @@ function eyeFinding(recs: MinuteRec[]): Finding | null {
     title: LOW_BLINK.title,
     evidence: `Your average blink rate was ${e.avgRate.toFixed(1)} per minute over ${fmtDur(e.observedMin * 60)}${under}.${twenty}`,
     why: LOW_BLINK.why,
+    first: LOW_BLINK.first,
     actions: LOW_BLINK.actions,
     score: Math.max((e.underShare ?? 0) / 100, 1 - e.avgRate / 15),
   };
@@ -203,6 +218,7 @@ function sittingFinding(recs: MinuteRec[], trackedS: number, breaks: number): Fi
     title: LONG_SITTING.title,
     evidence: `Your longest unbroken sitting stretch was ${fmtDur(s.minutes * 60)}, from ${fmtClock(s.start)} to ${fmtClock(s.end + MINUTE_MS)}. You took ${breaks} break${breaks === 1 ? '' : 's'} of 2 minutes or more in ${fmtDur(trackedS)} tracked.`,
     why: LONG_SITTING.why,
+    first: LONG_SITTING.first,
     actions: LONG_SITTING.actions,
     score: Math.min(1, (s.minutes * 60) / Math.max(trackedS, 1)) * 0.6,
   };
@@ -228,6 +244,7 @@ function dropPattern(recs: MinuteRec[]): Finding | null {
     title: `Your posture drops after ${hourText(best.split)}`,
     evidence: `Posture was ${best.before}% good before ${hourText(best.split)} and ${best.after}% good after it, a drop of ${best.drop} points.`,
     why: 'Posture often slips as the day goes on and muscles tire.',
+    first: `Take a short break and reset your posture before ${hourText(best.split)}.`,
     actions: ['Schedule a short break and a posture reset before that time.', 'Do shoulder rolls and a few chin tucks when you come back.'],
     score: best.drop / 100,
   };
@@ -258,6 +275,7 @@ function lateStreakPattern(recs: MinuteRec[]): Finding | null {
     title: 'Posture slips late in long sitting stretches',
     evidence: `In ${long.length} sitting stretch${long.length === 1 ? '' : 'es'} of ${RULES.lateStreakMin} minutes or more, posture was ${late}% good in the last hour and ${early}% good before that.`,
     why: 'The longer you sit without moving, the harder it is to hold a good position.',
+    first: 'Stand and walk for 2 minutes every 45 minutes, before your posture slips.',
     actions: ['Break up long stretches: stand and walk for 2 minutes every 45 minutes, before posture slips.'],
     score: (early - late) / 100,
   };
@@ -272,6 +290,7 @@ export function buildReport(all: MinuteRec[], range: RangeId, now: number): Repo
     return {
       range, enough: false, issues: [], patterns: [], disclaimer: DISCLAIMER,
       headline: 'Not enough data yet to give advice.',
+      action: 'Keep the camera on while you work and check again in a while.',
       detail: `Only ${fmtDur(tot.trackedS)} tracked ${rangeLong(range)}, and ${fmtDur(tot.assessedS)} of it could be judged. At least ${RULES.minTrackedMin} min tracked and ${RULES.minAssessedMin} min judged are needed. Keep the camera on while you work and check again later.`,
     };
   }
@@ -287,11 +306,12 @@ export function buildReport(all: MinuteRec[], range: RangeId, now: number): Repo
     const top = breakdown(recs)[0];
     detail = `No single cause stood out. The largest was ${top.label.toLowerCase()} at ${r0(top.share)}% of your bad-posture time (${fmtDur(top.seconds)}).`;
   } else detail = `Nothing stood out: posture was at or above ${RULES.adviceBelowGoodPct}% good, and eyes and sitting were within the limits used here.`;
-  return { range, enough: true, headline, detail, issues, patterns, disclaimer: DISCLAIMER };
+  const action = issues[0]?.first ?? patterns[0]?.first ?? 'Nothing needs changing. Keep taking short breaks.';
+  return { range, enough: true, headline, action, detail, issues, patterns, disclaimer: DISCLAIMER };
 }
 
 export function reportText(r: Report): string {
-  const lines = ['Posture report', '', r.headline, r.detail];
+  const lines = ['Posture report', '', r.headline, `Do this first: ${r.action}`, r.detail];
   if (r.enough) {
     r.issues.forEach((f, i) => {
       lines.push('', `${i + 1}. ${f.title}`, `Numbers: ${f.evidence}`, `Why it matters: ${f.why}`, 'What to do:', ...f.actions.map((a) => `- ${a}`));

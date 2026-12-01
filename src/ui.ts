@@ -168,3 +168,9 @@ export function renderCamera(state: CamState, info: string) {
   btn.className = state === 'on' || state === 'sleeping' ? '' : 'primary';
   btn.disabled = state === 'asking' || state === 'loading';
 }
+
+export function renderGuide(o: { show: boolean; cameraOn: boolean; calibrating: boolean }) {
+  $('guide').hidden = !o.show;
+  const state = (n: number) => (n === 1 ? (o.cameraOn ? 'done' : 'now') : n === 2 ? (o.cameraOn ? 'now' : 'next') : 'next');
+  for (const li of document.querySelectorAll<HTMLElement>('#guide-steps li')) li.dataset.state = state(Number(li.dataset.step));
+}

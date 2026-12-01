@@ -11,8 +11,10 @@ import { afternoonSession, at, minute, run } from './synthetic.ts';
 const DIST = join(import.meta.dirname, '..', 'dist');
 const SHOTS = resolve(process.env.POSTURE_SHOTS ?? './test-output');
 const REPORT_SHOTS = resolve(process.env.POSTURE_REPORT_SHOTS ?? join(SHOTS, 'report'));
+const DEMO_SHOTS = resolve(process.env.POSTURE_DEMO_SHOTS ?? join(SHOTS, 'demo'));
 mkdirSync(SHOTS, { recursive: true });
 mkdirSync(REPORT_SHOTS, { recursive: true });
+mkdirSync(DEMO_SHOTS, { recursive: true });
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.svg': 'image/svg+xml',
@@ -232,7 +234,7 @@ async function main() {
       const end = await inject(page, clk.seq(6, 5, () => upright()));
       assert.equal(end.calibration.state, 'ready');
       assert.equal(end.kind, 'good');
-      assert.equal(await heroText(page), 'Good');
+      assert.equal(await heroText(page), 'Looking good');
       const base = await page.evaluate(() => localStorage.getItem('pc.baseline.v1'));
       assert.ok(base && JSON.parse(base).n >= 35);
       assert.equal(await page.locator('#btn-calibrate').innerText(), 'Recalibrate');
@@ -616,6 +618,255 @@ async function main() {
       assert.match(await text(page, '#cause-list'), /No bad-posture time/);
       await page.click('.tab[data-view="report"]');
       assert.equal(await text(page, '.report-headline'), 'Not enough data yet to give advice.');
+      await ctx.close();
+    });
+
+    const SAMPLE_NOW = new Date(2026, 2, 5, 14, 30);
+    const FAST = `(() => { const o = performance.now.bind(performance); const t0 = o(); performance.now = () => t0 + (o() - t0) * 5; })();`;
+    const logHero = (page: Page) =>
+      page.evaluate(`(() => {
+        const w = window;
+        w.__hero = [];
+        const note = () => {
+          const t = document.getElementById('hero-text').textContent;
+          if (w.__hero[w.__hero.length - 1] !== t) w.__hero.push(t);
+        };
+        note();
+        new MutationObserver(note).observe(document.getElementById('hero-text'), { childList: true, characterData: true, subtree: true });
+        const b = document.getElementById('banner-text');
+        w.__banners = [];
+        new MutationObserver(() => w.__banners.push(b.textContent)).observe(b, { childList: true, characterData: true, subtree: true });
+      })()`);
+
+    for (const [w, h] of [[1280, 800], [390, 844]] as const) {
+      await step(`first-run guide shows 3 steps with a sample button until calibration is done, ${w}x${h}`, async () => {
+        const { ctx, page, errors } = await ctxFor(browser, url, { width: w, height: h, now: SAMPLE_NOW });
+        assert.equal(await page.locator('#guide').isVisible(), true);
+        assert.equal(await page.locator('#guide-steps li').count(), 3);
+        const g = await text(page, '#guide');
+        assert.match(g, /Start the camera/);
+        assert.match(g, /Sit up straight and press Calibrate/);
+        assert.match(g, /keep this tab open/);
+        assert.equal(await page.locator('#guide-sample').isVisible(), true);
+        assert.match(await text(page, '#guide-sample'), /See a sample day/);
+        assert.equal(await page.locator('#guide-steps li[data-step="1"]').getAttribute('data-state'), 'now');
+        assert.equal(await page.locator('#check-cards').isVisible(), false, 'metric cards are behind Details');
+        assert.equal(await page.locator('#hero-today').isVisible(), false);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(over <= 0, `overflow ${over}`);
+        await page.screenshot({ path: `${DEMO_SHOTS}/first-run-${w}x${h}.png`, fullPage: true });
+        if (w === 1280) {
+          const clk = new Clock();
+          await inject(page, clk.seq(0.2, 5, () => upright()));
+          await page.click('#btn-calibrate');
+          await inject(page, clk.seq(5, 5, () => upright()));
+          assert.equal(await page.locator('#guide').isVisible(), true, 'still shown while calibrating');
+          const end = await inject(page, clk.seq(6, 5, () => upright()));
+          assert.equal(end.calibration.state, 'ready');
+          assert.equal(await page.locator('#guide').isVisible(), false);
+          await page.reload();
+          assert.equal(await page.locator('#guide').isVisible(), false, 'stays hidden after a reload');
+        }
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+
+    await step('live view leads with one plain status, the fix, today and a Details toggle', async () => {
+      const { ctx, page } = await ctxFor(browser, url, { now: SAMPLE_NOW });
+      await seedPage(page, afternoonSession(at(13, 0), 1.5));
+      const clk = new Clock();
+      await inject(page, clk.seq(0.2, 5, () => upright()));
+      await page.click('#btn-calibrate');
+      await inject(page, clk.seq(11, 5, () => upright()));
+      assert.equal(await heroText(page), 'Looking good');
+      assert.match(await text(page, '#hero-sub'), /on track/);
+      await inject(page, clk.seq(8, 5, () => ({ ...upright(), ipd: upright().ipd * 1.145 })));
+      assert.equal(await heroText(page), 'Your head is drifting forward');
+      assert.equal(await text(page, '#hero-sub'), 'Sit back and tuck your chin.');
+      assert.equal(await page.locator('#hero-today').isVisible(), true);
+      assert.match(await text(page, '#today-pct'), /^\d+%$/);
+      assert.ok((await text(page, '#today-fix')).length > 10);
+      assert.equal(await page.locator('#check-cards').isVisible(), false);
+      await page.click('#btn-details');
+      assert.equal(await page.locator('#check-cards').isVisible(), true);
+      assert.equal(await page.locator('.check').count(), 8);
+      assert.equal(await page.locator('#check-forward').getAttribute('data-status'), 'alert');
+      assert.equal(await text(page, '#btn-details'), 'Hide details');
+      await page.reload();
+      assert.equal(await page.locator('#check-cards').isVisible(), true, 'the choice is remembered');
+      await ctx.close();
+    });
+
+    await step('sample day: loads 7 days, every tab and range gives a full report, exports are labelled, exit restores the real view', async () => {
+      const { ctx, page, errors } = await ctxFor(browser, url, { now: SAMPLE_NOW });
+      await seedPage(page, run(at(13, 0), 25, (_, t) => minute(t, { slouch: 10 }, { blinks: 15, observed: 60 })));
+      const realBefore = await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)]));
+      await page.click('.tab[data-view="stats"]');
+      await page.click('.seg-btn[data-range="today"]');
+      assert.equal(await page.locator('#stats-cta').isVisible(), false, '25 minutes of real data is enough to hide the prompt only at 20 min');
+      await page.click('.tab[data-view="live"]');
+      await page.click('#guide-sample');
+      assert.equal(await page.locator('#sample-bar').isVisible(), true);
+      assert.match(await text(page, '#sample-bar'), /Showing sample data/);
+      assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'stats');
+      assert.equal(await page.locator('.seg-btn[aria-pressed="true"]').getAttribute('data-range'), '7d');
+      assert.match(await text(page, '#score-num'), /^\d+%$/);
+      assert.equal(await page.locator('#history-table tbody tr').count(), 7);
+      assert.ok((await page.locator('#trend-chart svg rect').count()) >= 7);
+      assert.equal(await page.locator('#cause-list .cause').first().locator('.cause-name').innerText(), 'Forward head');
+      assert.equal(await page.locator('#btn-clear').isVisible(), false, 'clear all is not offered for sample data');
+      await page.screenshot({ path: `${DEMO_SHOTS}/stats-7days-1280x800.png`, fullPage: true });
+      for (const r of ['1h', '4h', 'today', '7d']) {
+        await page.click(`.seg-btn[data-range="${r}"]`);
+        assert.match(await text(page, '#score-num'), /^\d+%$/, `stats ${r}`);
+        await page.click('.tab[data-view="report"]');
+        assert.notEqual(await text(page, '.report-headline'), 'Not enough data yet to give advice.', `report ${r}`);
+        assert.match(await text(page, '.report-action'), /^Do this first: .{10,}\.$/, `action ${r}`);
+        assert.match(await text(page, '.report-meta'), /Sample data/);
+        assert.ok((await page.locator('.finding:not(.pattern)').count()) >= 1, `issues ${r}`);
+        await page.click('.tab[data-view="stats"]');
+      }
+      await page.click('.seg-btn[data-range="7d"]');
+      await page.click('.tab[data-view="report"]');
+      assert.ok((await page.locator('.finding:not(.pattern)').count()) >= 2);
+      assert.ok((await page.locator('.finding.pattern').count()) >= 1);
+      assert.equal(await page.locator('#report > .report-head + #report-body .report-action').count(), 1);
+      const order = await page.evaluate(() => [...document.querySelectorAll('#report-body > *')].slice(0, 4).map((e) => e.className));
+      assert.deepEqual(order, ['report-meta', 'report-headline', 'report-action', 'report-detail']);
+      await page.screenshot({ path: `${DEMO_SHOTS}/report-1280x800.png`, fullPage: true });
+      await page.click('#btn-copy-report');
+      await page.waitForFunction(() => document.getElementById('btn-copy-report')!.textContent === 'Copied');
+      assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^SAMPLE DATA/);
+      await page.click('.tab[data-view="stats"]');
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export')]);
+      assert.match(dl.suggestedFilename(), /^posture-sample-.*\.json$/);
+      const body = JSON.parse(await readFile((await dl.path())!, 'utf8'));
+      assert.equal(body.sample, true);
+      assert.ok(body.minutes.length > 2500);
+      const [dc] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-csv')]);
+      assert.match(dc.suggestedFilename(), /^posture-sample-.*\.csv$/);
+      assert.match(await readFile((await dc.path())!, 'utf8'), /^# Sample data/);
+      await page.click('.tab[data-view="live"]');
+      assert.equal(await page.locator('#hero-today').isVisible(), true);
+      assert.match(await text(page, '#today-pct'), /^\d+%$/);
+      const mid = await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)]));
+      assert.equal(mid, realBefore, 'real history is untouched while sampling');
+      await page.click('.tab[data-view="stats"]');
+      await page.click('#btn-exit-sample');
+      assert.equal(await page.locator('#sample-bar').isVisible(), false);
+      assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'live', 'back to the view it was opened from');
+      await page.click('.tab[data-view="stats"]');
+      assert.equal(await page.locator('.seg-btn[aria-pressed="true"]').getAttribute('data-range'), 'today');
+      assert.equal(await page.locator('#btn-clear').isVisible(), true);
+      assert.equal(await page.locator('#history-table tbody tr').count(), 1);
+      assert.equal(await page.evaluate(() => (window as any).__pc.state().sample), false);
+      const after = await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)]));
+      assert.equal(after, realBefore, 'real history is the same after exiting');
+      await page.reload();
+      await page.evaluate(() => (window as any).__pc.ready());
+      assert.equal(await page.locator('#sample-bar').isVisible(), false, 'sample mode does not survive a reload');
+      assert.equal(await page.evaluate(() => (window as any).__pc.minutes().length), 25);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+
+    await step('stats and report offer the sample when there is not enough data', async () => {
+      const { ctx, page } = await ctxFor(browser, url, { now: SAMPLE_NOW });
+      await page.evaluate(() => (window as any).__pc.ready());
+      await page.click('.tab[data-view="stats"]');
+      assert.equal(await page.locator('#stats-sample').isVisible(), true);
+      await page.click('.tab[data-view="report"]');
+      assert.equal(await page.locator('#report-sample').isVisible(), true);
+      await page.click('#report-sample');
+      assert.equal(await page.locator('#sample-bar').isVisible(), true);
+      assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'report');
+      assert.equal(await page.locator('#report-sample').isVisible(), false);
+      assert.ok((await page.locator('.finding').count()) >= 3);
+      await page.click('#btn-exit-sample');
+      assert.equal(await text(page, '.report-headline'), 'Not enough data yet to give advice.');
+      assert.equal(await page.locator('#report-sample').isVisible(), true);
+      await ctx.close();
+    });
+
+    await step('sample day before 10 am is a full day and views work at 390x844', async () => {
+      const { ctx, page, errors } = await ctxFor(browser, url, { width: 390, height: 844, now: new Date(2026, 2, 5, 7, 30) });
+      await page.click('#guide-sample');
+      assert.match(await text(page, '#score-num'), /^\d+%$/);
+      await page.click('.seg-btn[data-range="today"]');
+      assert.match(await text(page, '#score-num'), /^\d+%$/);
+      assert.match(await text(page, '#score-side'), /\d+ h/);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(over <= 0, `overflow ${over}`);
+      await page.click('.seg-btn[data-range="7d"]');
+      await page.screenshot({ path: `${DEMO_SHOTS}/stats-7days-390x844.png`, fullPage: true });
+      await page.click('.tab[data-view="report"]');
+      assert.ok((await page.locator('.finding.pattern').count()) >= 1);
+      await page.screenshot({ path: `${DEMO_SHOTS}/report-390x844.png`, fullPage: true });
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+
+    for (const [w, h] of [[1280, 800], [390, 844]] as const) {
+      await step(`play sample session: head drift alert fires and clears, slouch, low blink, 20-20-20, nothing saved, ${w}x${h}`, async () => {
+        const { ctx, page, errors } = await ctxFor(browser, url, { width: w, height: h, now: SAMPLE_NOW, init: FAST });
+        await page.evaluate(() => (window as any).__pc.ready());
+        await logHero(page);
+        await page.click('#guide-play');
+        assert.equal(await page.evaluate(() => (window as any).__pc.state().playing), true);
+        assert.equal(await text(page, '#btn-play-session'), 'Stop sample session');
+        await page.waitForFunction(() => document.getElementById('hero-text')!.textContent === 'Your head is drifting forward', null, { timeout: 30_000 });
+        assert.equal(await text(page, '#hero-sub'), 'Sit back and tuck your chin.');
+        assert.equal(await page.locator('#hero').getAttribute('data-kind'), 'issue');
+        assert.equal(await page.locator('#banner').isVisible(), true);
+        assert.match(await text(page, '#banner-text'), /drifting forward/);
+        assert.match(await text(page, '#session-caption'), /^Sample session:/);
+        await page.screenshot({ path: `${DEMO_SHOTS}/live-session-alert-${w}x${h}.png`, fullPage: true });
+        await page.waitForFunction(() => !(window as any).__pc.state().playing, null, { timeout: 60_000 });
+        const hero = await page.evaluate(() => (window as any).__hero as string[]);
+        const idx = (t: string, from = 0) => hero.indexOf(t, from);
+        const a = idx('Your head is drifting forward');
+        const c = idx('Looking good', a);
+        const sl = idx('You are slouching', c);
+        const bl = idx('Blink more', sl);
+        const tw = idx('Time for a 20-20-20 break', bl);
+        const lk = idx('Keep looking away', tw);
+        assert.ok(a >= 0 && c > a && sl > c && bl > sl && tw > bl && lk > tw, hero.join(' > '));
+        const banners = await page.evaluate(() => (window as any).__banners as string[]);
+        assert.ok(banners.some((b) => /drifting forward/.test(b)) && banners.some((b) => /blink rate is low/.test(b)) && banners.some((b) => /6 m away/.test(b)), banners.join(' | '));
+        assert.equal(await heroText(page), 'Camera is off', 'the real view returns when the session ends');
+        assert.equal(await page.evaluate(() => (window as any).__pc.minutes().length), 0);
+        assert.equal((await page.evaluate(() => (window as any).__pc.stored())).length, 0);
+        assert.equal(await page.evaluate(() => localStorage.getItem('pc.baseline.v1')), null, 'the sample calibration is not saved');
+        assert.equal(await text(page, '#btn-play-session'), 'Play sample session');
+        assert.equal(await page.evaluate(() => (window as any).__audio), 0);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+
+    await step('play sample session can be stopped at any time and never touches history', async () => {
+      const { ctx, page } = await ctxFor(browser, url, { now: SAMPLE_NOW, init: FAST });
+      await seedPage(page, run(at(13, 0), 30, (_, t) => minute(t, { slouch: 5 }, { blinks: 15, observed: 60 })));
+      const before = await page.evaluate(() => JSON.stringify((window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t)));
+      await page.click('#guide-play');
+      await page.waitForFunction(() => document.getElementById('hero-text')!.textContent === 'Looking good');
+      assert.equal(await page.locator('#btn-calibrate').isDisabled(), true);
+      await page.click('#btn-play-session');
+      assert.equal(await page.evaluate(() => (window as any).__pc.state().playing), false);
+      assert.equal(await heroText(page), 'Camera is off');
+      assert.equal(await page.locator('#session-caption').isVisible(), false);
+      await page.waitForTimeout(1500);
+      assert.equal(await page.evaluate(() => (window as any).__pc.state().playing), false, 'nothing keeps running after a stop');
+      await page.click('#guide-play');
+      await page.waitForFunction(() => (window as any).__pc.state().playing);
+      await page.click('#btn-sample');
+      assert.equal(await page.evaluate(() => (window as any).__pc.state().playing), false, 'opening the sample ends the session');
+      await page.click('#btn-exit-sample');
+      await page.evaluate(() => (window as any).__pc.flush());
+      const after = await page.evaluate(() => JSON.stringify((window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t)));
+      assert.equal(after, before);
+      assert.equal((await page.evaluate(() => (window as any).__pc.stored())).length, 30);
       await ctx.close();
     });
   } finally {

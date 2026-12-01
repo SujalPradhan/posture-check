@@ -5,7 +5,11 @@ import { defaultSettings, type Settings } from './core/settings.ts';
 import { FLUSH_MS } from './core/history-store.ts';
 import { legacyToMinutes, sanitizeMinute, type MinuteRec } from './core/minutes.ts';
 import { buildReport, reportText } from './core/report.ts';
-import { rangeBounds, selectRange, startOfDay, type RangeId } from './core/insights.ts';
+import { rangeBounds, selectRange, startOfDay, totals, type RangeId } from './core/insights.ts';
+import { ISSUE_FIX } from './core/checks.ts';
+import { SampleMode } from './core/sample-mode.ts';
+import { SampleSession, SESSION_MS, stepLabel } from './core/session.ts';
+import { CHECK_IDS, type CheckId } from './core/types.ts';
 import { toCsv, toJson } from './core/export.ts';
 import { createStore } from './db.ts';
 import { defaultSpotCfg, initialSpot, requestSpot, stepSpot, type SpotState } from './core/spot.ts';
@@ -17,7 +21,7 @@ import { drawOverlay } from './overlay.ts';
 import { clearAll, dropLegacyHistory, loadBaseline, loadLegacyHistory, loadSettings, saveBaseline, saveSettings } from './store.ts';
 import { buildRangeBar, renderCauses, renderDaily, renderReport, renderScore, renderSummaries, renderTrend, syncRangeBar } from './stats-ui.ts';
 import {
-  buildChecks, mmss, renderCalibrationBar, renderCamera, renderChecks, renderEyes, renderHero,
+  buildChecks, mmss, renderCalibrationBar, renderCamera, renderChecks, renderEyes, renderGuide, renderHero,
   renderTimeline, renderTimers, syncSettingsForm, type CamState,
 } from './ui.ts';
 
@@ -32,6 +36,15 @@ const pip = new Pip();
 const { backend, store } = createStore();
 let view: 'live' | 'stats' | 'report' = 'live';
 let range: RangeId = 'today';
+const sampleMode = new SampleMode(store);
+const shown = () => sampleMode.store;
+const nowMs = () => sampleMode.now();
+let session: SampleSession | null = null;
+let sessionTimer = 0;
+let sessionStart = 0;
+let sessionTally = { good: 0, bad: 0, byCause: {} as Partial<Record<CheckId, number>> };
+let before: { view: 'live' | 'stats' | 'report'; range: RangeId } | null = null;
+let todayInfo: { pct: number | null; fix: string; has: boolean } = { pct: null, fix: '-', has: false };
 let storeReady = false;
 let lastData = 0;
 let camState: CamState = 'off';
@@ -79,13 +92,21 @@ function persist(force = false) {
   if (force || Date.now() - store.lastFlush >= FLUSH_MS) void store.flush();
 }
 
-function handleSnapshot(snap: Snapshot) {
+function handleSnapshot(snap: Snapshot, scripted = false) {
   lastSnap = snap;
   for (const e of snap.events) {
     if (e.type === 'nudge') {
       showBanner(e.message);
       alertUser(e.message, settings);
-    } else if (e.type === 'calibrated') saveBaseline(e.baseline);
+    } else if (e.type === 'calibrated' && !scripted) saveBaseline(e.baseline);
+  }
+  if (scripted) {
+    if (snap.acct.kind === 'good') sessionTally.good += snap.acct.dtMs;
+    else if (snap.acct.kind === 'issue' && snap.acct.issue) {
+      sessionTally.bad += snap.acct.dtMs;
+      sessionTally.byCause[snap.acct.issue] = (sessionTally.byCause[snap.acct.issue] ?? 0) + snap.acct.dtMs;
+    }
+    return;
   }
   if (snap.acct.dtMs || snap.acct.blinks || snap.acct.breaks || snap.acct.touches || snap.acct.observedMs) {
     store.addAcct(Date.now(), snap.acct);
@@ -105,7 +126,7 @@ function onFrame(frame: Frame): Snapshot {
 }
 
 async function tick() {
-  if (!wanted || injecting || !ready) return;
+  if (!wanted || injecting || !ready || session) return;
   const now = performance.now();
   if (settings.mode === 'spot') {
     const r = stepSpot(spot, now, { ...defaultSpotCfg, everyMs: settings.spotEveryMin * 60_000 });
@@ -180,6 +201,7 @@ function closeStream() {
 }
 
 async function start() {
+  if (session) stopSession(false);
   wanted = true;
   try {
     localStorage.setItem('pc.autostart', '1');
@@ -236,7 +258,7 @@ function heroFor(): { kind: string; text: string; sub: string } {
   if (camState === 'asking') return { kind: 'idle', text: 'Waiting for permission', sub: 'Choose Allow in the browser prompt. Video never leaves this device.' };
   if (camState === 'loading') return { kind: 'idle', text: 'Loading models', sub: 'This runs on your device and takes a few seconds.' };
   const s = lastSnap;
-  if (!s || (camState === 'off' && !injecting)) {
+  if (!s || (camState === 'off' && !injecting && !session)) {
     return { kind: 'idle', text: 'Camera is off', sub: engine.baseline ? 'Start the camera to resume.' : 'Start the camera, then sit upright and calibrate for 10 seconds.' };
   }
   const c = s.calibration;
@@ -245,27 +267,51 @@ function heroFor(): { kind: string; text: string; sub: string } {
     if (c.state === 'failed') return { kind: 'calibrate', text: 'Calibrate to start', sub: `Only ${c.valid} clear samples. Make sure your face and shoulders are in view, then try again.` };
     return { kind: 'calibrate', text: 'Calibrate to start', sub: 'Sit upright, look at the screen, then press Calibrate.' };
   }
-  if (s.status.kind === 'good') return { kind: 'good', text: 'Good', sub: settings.mode === 'spot' ? 'Last check was within your baseline.' : 'Your posture is within your baseline.' };
-  if (s.status.kind === 'issue') return { kind: 'issue', text: s.status.text, sub: 'Change from your own baseline.' };
+  if (s.status.kind === 'good') {
+    const t = s.timers;
+    if (t.breakDue) return { kind: 'notice', text: 'Time for a break', sub: `You have been sitting for ${Math.floor(t.sittingMs / 60000)} min. Stand up and move around.` };
+    if (t.twentyPhase === 'due') return { kind: 'notice', text: 'Time for a 20-20-20 break', sub: 'Look at something far away for 20 seconds.' };
+    if (t.twentyPhase === 'looking') return { kind: 'notice', text: 'Keep looking away', sub: `${Math.max(0, Math.ceil((20_000 - t.twentyLookMs) / 1000))} seconds left. It pauses if you look back at the screen.` };
+    if (s.eyes.lowRate) return { kind: 'notice', text: 'Blink more', sub: 'You are blinking less than usual. Look away from the screen and blink a few times.' };
+    return { kind: 'good', text: 'Looking good', sub: settings.mode === 'spot' ? 'Your last check was fine.' : 'Your posture is on track. Keep it up.' };
+  }
+  if (s.status.kind === 'issue') {
+    const id = s.status.check;
+    const dir = Math.sign(s.checks.find((c) => c.id === id)?.value ?? 0);
+    return { kind: 'issue', text: s.status.text, sub: id ? ISSUE_FIX[id](dir) : 'Adjust your position.' };
+  }
   if (s.status.kind === 'away') return { kind: 'unknown', text: 'Face not visible', sub: 'Step back into view. Two minutes away counts as a break.' };
   return { kind: 'unknown', text: 'Cannot assess posture', sub: 'Too few landmarks are visible. Check lighting and framing.' };
 }
 
+function renderToday(all: MinuteRec[], now: number) {
+  const recs = selectRange(all, 'today', now);
+  const t = totals(recs);
+  const rep = buildReport(all, 'today', now);
+  todayInfo = { pct: t.goodPct, has: t.trackedS >= 60, fix: rep.enough ? rep.action : 'Advice appears after 20 minutes of tracking.' };
+}
+
 function renderData(force = false) {
-  const now = Date.now();
-  if (!force && now - lastData < 5000) return;
-  lastData = now;
-  const all = store.all();
+  const wall = Date.now();
+  if (!force && wall - lastData < 5000) return;
+  lastData = wall;
+  const now = nowMs();
+  const all = shown().all();
   renderTimeline(selectRange(all, 'today', now), startOfDay(now));
+  renderToday(all, now);
   if (view === 'live') return;
   const recs = selectRange(all, range, now);
+  const rep = buildReport(all, range, now);
+  const sample = sampleMode.active;
+  $('stats-cta').hidden = sample || rep.enough;
+  $('report-cta').hidden = sample || rep.enough;
   if (view === 'stats') {
     renderScore(recs, range);
     renderTrend(all, range, now);
     renderCauses(recs);
     renderSummaries(recs);
     renderDaily(all);
-  } else renderReport(buildReport(all, range, now));
+  } else renderReport(rep, sample);
 }
 
 function setView(v: typeof view) {
@@ -291,7 +337,7 @@ function setRange(r: RangeId) {
 function showResumed() {
   const all = store.all();
   const box = $('resumed');
-  if (!all.length) {
+  if (!all.length || sampleMode.active) {
     box.hidden = true;
     return;
   }
@@ -306,6 +352,20 @@ function render() {
   const h = heroFor();
   renderHero(h.kind, h.text, h.sub);
   renderCalibrationBar(lastSnap?.calibration.state === 'running' ? lastSnap.calibration.progress : null);
+  renderGuide({ show: !engine.baseline && !session, cameraOn: camState === 'on' || camState === 'sleeping', calibrating: camState === 'on' && !engine.baseline });
+  $('demo-row').hidden = !!document.getElementById('guide') && !$('guide').hidden && view === 'live';
+  $('btn-sample').hidden = sampleMode.active;
+  $('btn-play-session').textContent = session ? 'Stop sample session' : 'Play sample session';
+  $('sample-bar').hidden = !sampleMode.active;
+  const sessionNow = session ? sessionTally : null;
+  const pct = sessionNow ? (sessionNow.good + sessionNow.bad > 0 ? Math.round((sessionNow.good / (sessionNow.good + sessionNow.bad)) * 100) : null) : todayInfo.pct;
+  const topCause = sessionNow ? CHECK_IDS.reduce<CheckId | null>((b, id) => ((sessionNow.byCause[id] ?? 0) > (b ? sessionNow.byCause[b] ?? 0 : 0) ? id : b), null) : null;
+  $('hero-today').hidden = !(sessionNow ? sessionNow.good + sessionNow.bad > 0 : todayInfo.has);
+  $('today-pct').textContent = pct === null ? '-' : `${pct}%`;
+  $('today-fix').textContent = sessionNow ? (topCause ? ISSUE_FIX[topCause](1) : 'Nothing so far.') : todayInfo.fix;
+  const cap = $('session-caption');
+  cap.hidden = !session;
+  if (session) cap.textContent = `Sample session: ${stepLabel(session.elapsed)}`;
   ($('btn-calibrate') as HTMLButtonElement).disabled = !(camState === 'on' || injecting);
   ($('btn-calibrate') as HTMLButtonElement).textContent = engine.baseline ? 'Recalibrate' : 'Calibrate';
   const rate = stamps.length > 1 ? Math.round(((stamps.length - 1) * 1000) / (stamps[stamps.length - 1] - stamps[0])) : 0;
@@ -323,6 +383,66 @@ function render() {
   pip.update(h.text, lastSnap ? `Sitting ${Math.floor(lastSnap.timers.sittingMs / 60000)} min` : h.sub, h.kind === 'good' ? '#3b8a66' : h.kind === 'issue' ? '#b8523a' : '#1f2a2e');
 }
 
+function stopSession(finished: boolean) {
+  if (!session) return;
+  clearInterval(sessionTimer);
+  session = null;
+  lastSnap = engine.snapshot;
+  if (finished) showBanner('Sample session finished. Nothing was saved.');
+  else $('banner').hidden = true;
+  render();
+}
+
+function playSession() {
+  if (session) return;
+  if (wanted) stop(false);
+  if (sampleMode.active) exitSample();
+  $('banner').hidden = true;
+  setView('live');
+  session = new SampleSession({ ...defaultSettings(), sounds: settings.sounds, notifications: settings.notifications });
+  sessionTally = { good: 0, bad: 0, byCause: {} };
+  lastSnap = session.last;
+  sessionStart = performance.now();
+  sessionTimer = window.setInterval(() => {
+    if (!session) return;
+    const snaps = session.advanceTo(performance.now() - sessionStart);
+    for (const sn of snaps) handleSnapshot(sn, true);
+    if (session.done) stopSession(true);
+    else render();
+  }, 250);
+  render();
+}
+
+async function enterSample() {
+  if (sampleMode.active) return;
+  if (session) stopSession(false);
+  before = { view, range };
+  await sampleMode.enter();
+  range = '7d';
+  syncRangeBar(range);
+  $('btn-clear').hidden = true;
+  $('store-note').textContent = 'Sample data. Exports are labelled sample, and nothing here is saved or mixed with your own history.';
+  showResumed();
+  setView(view === 'live' ? 'stats' : view);
+  render();
+}
+
+function exitSample() {
+  if (!sampleMode.active) return;
+  sampleMode.exit();
+  $('btn-clear').hidden = false;
+  $('store-note').textContent = 'Stored only in this browser, kept for 90 days. Tracking only happens while this page is open.';
+  if (before) {
+    range = before.range;
+    syncRangeBar(range);
+    setView(before.view);
+  }
+  before = null;
+  showResumed();
+  renderData(true);
+  render();
+}
+
 function bind() {
   buildChecks(settings, (key, on) => {
     if (key in settings.checks) applySettings({ ...settings, checks: { ...settings.checks, [key]: on } });
@@ -331,6 +451,25 @@ function bind() {
   });
   syncSettingsForm(settings);
   $('btn-camera').addEventListener('click', () => (wanted ? stop() : void start()));
+  for (const id of ['btn-sample', 'guide-sample', 'stats-sample', 'report-sample']) $(id).addEventListener('click', () => void enterSample());
+  for (const id of ['btn-play-session', 'guide-play']) $(id).addEventListener('click', () => (session ? stopSession(false) : playSession()));
+  $('btn-exit-sample').addEventListener('click', exitSample);
+  const setDetails = (on: boolean) => {
+    $('main').dataset.details = on ? 'on' : 'off';
+    $('btn-details').setAttribute('aria-expanded', String(on));
+    $('btn-details').textContent = on ? 'Hide details' : 'Details';
+    try {
+      localStorage.setItem('pc.details', on ? '1' : '0');
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  try {
+    if (localStorage.getItem('pc.details') === '1') setDetails(true);
+  } catch {
+    /* storage unavailable */
+  }
+  $('btn-details').addEventListener('click', () => setDetails($('main').dataset.details !== 'on'));
   $('btn-calibrate').addEventListener('click', () => {
     engine.requestCalibration();
     $('banner').hidden = true;
@@ -366,8 +505,9 @@ function bind() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const stamp = () => new Date().toISOString().slice(0, 10);
-  $('btn-export').addEventListener('click', () => download(`posture-history-${stamp()}.json`, toJson(store.all(), new Date()), 'application/json'));
-  $('btn-export-csv').addEventListener('click', () => download(`posture-history-${stamp()}.csv`, toCsv(store.all()), 'text/csv'));
+  const name = () => (sampleMode.active ? 'posture-sample' : 'posture-history');
+  $('btn-export').addEventListener('click', () => download(`${name()}-${stamp()}.json`, toJson(shown().all(), new Date(), sampleMode.active), 'application/json'));
+  $('btn-export-csv').addEventListener('click', () => download(`${name()}-${stamp()}.csv`, toCsv(shown().all(), sampleMode.active), 'text/csv'));
   $('btn-clear').addEventListener('click', async () => {
     if (!confirm('Delete all stored history, calibration and settings from this browser?')) return;
     stop(false);
@@ -378,7 +518,7 @@ function bind() {
   for (const t of document.querySelectorAll<HTMLButtonElement>('.tab')) t.addEventListener('click', () => setView(t.dataset.view as typeof view));
   buildRangeBar(range, setRange);
   $('btn-copy-report').addEventListener('click', async () => {
-    const text = reportText(buildReport(store.all(), range, Date.now()));
+    const text = (sampleMode.active ? 'SAMPLE DATA: simulated, not real tracking.\n\n' : '') + reportText(buildReport(shown().all(), range, nowMs()));
     let ok = false;
     try {
       await navigator.clipboard.writeText(text);
@@ -446,7 +586,7 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
       injecting = true;
       return onFrame(frame);
     },
-    state: () => ({ settings, baseline: engine.baseline, snap: lastSnap, today: selectRange(store.all(), 'today', Date.now()), camState, delegate: tracker.delegate, frames: frameCount, storeReady }),
+    state: () => ({ settings, baseline: engine.baseline, snap: lastSnap, today: selectRange(shown().all(), 'today', nowMs()), sample: sampleMode.active, playing: !!session, camState, delegate: tracker.delegate, frames: frameCount, storeReady }),
     ready: () => storeInit,
     async seed(recs: MinuteRec[]) {
       await store.addMany(recs.map((r) => sanitizeMinute(r)).filter((r): r is MinuteRec => !!r));
@@ -458,6 +598,8 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
     bounds: (r: RangeId) => rangeBounds(r, Date.now()),
     setView,
     setRange,
+    shown: () => shown().all(),
+    sessionMs: () => SESSION_MS,
   };
 }
 

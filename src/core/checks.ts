@@ -47,6 +47,17 @@ export const ISSUE_TEXT: Record<CheckId, (dir: number) => string> = {
   lean: () => 'You are leaning to one side',
 };
 
+export const ISSUE_FIX: Record<CheckId, (dir: number) => string> = {
+  close: () => 'Move back until the screen is about an arm\'s length away.',
+  forward: () => 'Sit back and tuck your chin.',
+  pitch: (d) => (d > 0 ? 'Lift your chin or raise the screen.' : 'Lower your chin a little.'),
+  tilt: () => 'Bring your head back to level.',
+  slouch: () => 'Slide your hips back and sit tall.',
+  shoulderTilt: () => 'Level your shoulders and relax both arms.',
+  shrug: () => 'Breathe out and let your shoulders drop.',
+  lean: () => 'Sit centred in front of the screen.',
+};
+
 /** Baseline medians of the raw features recorded while sitting upright. */
 export interface Baseline {
   v: 1;

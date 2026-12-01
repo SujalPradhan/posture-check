@@ -7,7 +7,7 @@ import { blinkCfg, initialBlink, stepBlink, type BlinkView } from './blink.ts';
 import {
   defaultBreakCfg, defaultStillCfg, defaultTwentyCfg, initialBreak, initialStill, initialTwenty,
   isLookingAway, nextTwentyMs, resetTwenty, sittingMs, snoozeTwenty, stepBreak, stepStill, stepTwenty, stillForMs,
-  type BreakState, type StillState, type TwentyState,
+  type BreakState, type StillState, type TwentyCfg, type TwentyState,
 } from './timers.ts';
 import { initialTouch, stepTouch, touchesLastHour, type TouchState } from './touch.ts';
 import type { Acct } from './history.ts';
@@ -77,6 +77,7 @@ export function estimateDistanceCm(irisDiaWidthUnits: number): number {
 export class Engine {
   settings: Settings;
   baseline: Baseline | null;
+  twentyCfg: TwentyCfg = defaultTwentyCfg;
   private checks = Object.fromEntries(CHECK_IDS.map((id) => [id, initialCheck()])) as Record<CheckId, CheckState>;
   private lastNudge: Partial<Record<CheckId, number>> = {};
   private blink = initialBlink();
@@ -125,7 +126,7 @@ export class Engine {
   }
 
   snoozeTwenty(t: number) {
-    this.twenty = snoozeTwenty(this.twenty, t, defaultTwentyCfg);
+    this.twenty = snoozeTwenty(this.twenty, t, this.twentyCfg);
   }
 
   /** Clears the live state of all checks and timers except the day totals. */
@@ -216,7 +217,7 @@ export class Engine {
     const away = !!feat && isLookingAway({ yaw: feat.yaw, pitch: feat.pitch, baseYaw: b0?.yaw ?? null, basePitch: b0?.pitch ?? null, closedMs: bview.closedMs });
     if (st.twenty && continuous) {
       const wasDue = this.twenty.phase === 'due';
-      const tw = stepTwenty(this.twenty, t, present, away, defaultTwentyCfg);
+      const tw = stepTwenty(this.twenty, t, present, away, this.twentyCfg);
       this.twenty = tw.state;
       if (tw.event === 'prompt' && wasDue && !this.twentyMissed) {
         this.twentyMissed = true;
@@ -277,7 +278,7 @@ export class Engine {
         breaks: this.brk.breaks,
         breakDue: sittingMs(this.brk, t) >= st.breakEveryMin * 60_000,
         twentyPhase: this.twenty.phase,
-        nextTwentyMs: nextTwentyMs(this.twenty, t, defaultTwentyCfg),
+        nextTwentyMs: nextTwentyMs(this.twenty, t, this.twentyCfg),
         twentyLookMs: this.twenty.lookMs,
         twentyDone: this.twenty.completed,
         stillMs: stillForMs(this.still, t),

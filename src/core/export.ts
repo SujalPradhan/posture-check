@@ -6,12 +6,12 @@ export const CSV_HEADER = [
   'blink_observed_s', 'face_touches', 'breaks', 'twenty_done', 'twenty_skipped',
 ];
 
-export function toCsv(recs: MinuteRec[]): string {
+export function toCsv(recs: MinuteRec[], sample = false): string {
   const rows = [...recs].sort((a, b) => a.t - b.t).map((r) =>
     [new Date(r.t).toISOString(), r.good, ...CHECK_IDS.map((id) => r.issue[id] ?? 0), r.unknown, r.away, r.blinks, r.incomplete, r.observed, r.touches, r.breaks, r.twentyDone, r.twentySkipped].join(','),
   );
-  return [CSV_HEADER.join(','), ...rows].join('\n') + '\n';
+  return [...(sample ? ['# Sample data, not real tracking'] : []), CSV_HEADER.join(','), ...rows].join('\n') + '\n';
 }
 
-export const toJson = (recs: MinuteRec[], exportedAt: Date): string =>
-  JSON.stringify({ version: 2, exportedAt: exportedAt.toISOString(), unit: 'seconds per minute', minutes: [...recs].sort((a, b) => a.t - b.t) }, null, 2);
+export const toJson = (recs: MinuteRec[], exportedAt: Date, sample = false): string =>
+  JSON.stringify({ version: 2, ...(sample ? { sample: true } : {}), exportedAt: exportedAt.toISOString(), unit: 'seconds per minute', minutes: [...recs].sort((a, b) => a.t - b.t) }, null, 2);

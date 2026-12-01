@@ -9,6 +9,28 @@ export interface Backend {
   clear(): Promise<void>;
 }
 
+/** Keeps records in memory only. Nothing is written outside the page. */
+export function memoryBackend(): Backend {
+  const rows = new Map<number, MinuteRec>();
+  return {
+    async load() {
+      return [...rows.values()].map((r) => ({ ...r, issue: { ...r.issue } }));
+    },
+    async merge(recs) {
+      for (const r of recs) {
+        const cur = rows.get(r.t);
+        rows.set(r.t, cur ? mergeMinute(cur, r) : r);
+      }
+    },
+    async prune(before) {
+      for (const t of [...rows.keys()]) if (t < before) rows.delete(t);
+    },
+    async clear() {
+      rows.clear();
+    },
+  };
+}
+
 export const FLUSH_MS = 30_000;
 
 /**

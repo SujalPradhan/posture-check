@@ -27,6 +27,10 @@ Tracking only happens while the page is open. Data is saved at least every 30 se
 
 Advice rules (thresholds in `RULES` in `src/core/report.ts`): a report needs 20 min tracked and 10 min judged. Posture advice applies below 90% good with at least 5 min of bad posture; a cause is reported at 3 min or more and 15% or more of bad time. Low blink rate: 5 min or more watched and an average under 10 per minute, or 30% or more of the time under 8 per minute. Long sitting: an unbroken stretch of 60 min or more. Patterns: a drop of 15 points or more after an hour of the day, and a drop of 15 points or more in the last hour of sitting stretches of 90 min or more.
 
+## Sample data and demo
+
+"See a sample day" loads a simulated week (seeded generator in `src/core/sample.ts`) into a separate in-memory store. Real history is never read or written while it is shown, a "Showing sample data" bar stays on screen, and Exit restores the real view. Exports are labelled sample. "Play sample session" drives the live view for about 90 s from a scripted landmark stream through the real engine (`src/core/session.ts`), with nothing saved. `POSTURE_DEMO_SHOTS` sets where the browser test writes the demo screenshots.
+
 ## Layout
 
 - `src/core/` pure logic with no DOM access: features, calibration, judge, blink detector, timers, face touch, spot-check schedule, engine, per-minute records (`minutes`), range stats (`insights`), advice rules (`report`), export, history store

@@ -8,6 +8,11 @@
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
+  <div id="sample-bar" class="sample-bar no-print" role="status" hidden>
+    <span><strong>Showing sample data.</strong> This is a simulated week, not your own history. Nothing here is saved.</span>
+    <button id="btn-exit-sample">Exit sample</button>
+  </div>
+
   <div id="banner" class="banner" role="status" aria-live="polite" hidden>
     <span id="banner-text"></span>
     <button id="banner-close" class="ghost" aria-label="Dismiss">Dismiss</button>
@@ -34,12 +39,36 @@
     <div class="seg" id="range-bar" role="group" aria-label="Time range" hidden></div>
   </nav>
 
-  <main class="layout" id="main" data-view="live">
+  <main class="layout" id="main" data-view="live" data-details="off">
+    <section class="card guide" data-v="live" id="guide" aria-label="Getting started">
+      <h2>Get started in 3 steps</h2>
+      <ol class="steps" id="guide-steps">
+        <li data-step="1"><span class="num">1</span><span><strong>Start the camera.</strong> Video stays on this device.</span></li>
+        <li data-step="2"><span class="num">2</span><span><strong>Sit up straight and press Calibrate.</strong> It takes 10 seconds.</span></li>
+        <li data-step="3"><span class="num">3</span><span><strong>Just work and keep this tab open.</strong> You get a nudge when your posture slips.</span></li>
+      </ol>
+      <div class="row">
+        <button id="guide-sample" class="primary">See a sample day</button>
+        <button id="guide-play">Play sample session</button>
+      </div>
+      <p class="note">No camera or no data yet? The sample shows what the app looks like after a week of use.</p>
+    </section>
+
     <section class="hero card" data-v="live" id="hero" data-kind="idle" aria-live="polite">
       <div class="hero-label">Status</div>
       <div class="hero-text" id="hero-text">Camera is off</div>
       <div class="hero-sub" id="hero-sub">Start the camera, then sit upright and calibrate for 10 seconds.</div>
       <div class="progress" id="calib-progress" hidden><div></div></div>
+      <div class="hero-today" id="hero-today" hidden>
+        <div><span class="hero-today-label">Good posture today</span> <strong id="today-pct">-</strong></div>
+        <div><span class="hero-today-label">Top fix today</span> <span id="today-fix">-</span></div>
+      </div>
+      <p class="session-caption" id="session-caption" hidden></p>
+      <div class="row demo-row no-print" id="demo-row">
+        <button id="btn-sample" class="ghost">See a sample day</button>
+        <button id="btn-play-session" class="ghost">Play sample session</button>
+        <button id="btn-details" class="ghost" aria-expanded="false" aria-controls="check-cards">Details</button>
+      </div>
     </section>
 
     <section data-v="live" class="preview card">
@@ -54,19 +83,19 @@
       </div>
     </section>
 
-    <section data-v="live" class="checks" aria-label="Posture checks">
+    <section data-v="live" data-detail class="checks" aria-label="Posture checks">
       <h2>Posture</h2>
       <p class="note">Each value is a change from your own baseline. Forward head is not a clinical measurement.</p>
       <div class="cards" id="check-cards"></div>
     </section>
 
-    <section data-v="live" class="card eyes" aria-label="Eyes">
+    <section data-v="live" data-detail class="card eyes" aria-label="Eyes">
       <h2>Eyes</h2>
       <div class="stats" id="eye-stats"></div>
       <p class="note" id="eye-note"></p>
     </section>
 
-    <section data-v="live" class="card timers" aria-label="Timers">
+    <section data-v="live" data-detail class="card timers" aria-label="Timers">
       <h2>Timers</h2>
       <div class="stats" id="timer-stats"></div>
     </section>
@@ -93,6 +122,11 @@
           <label class="switch"><input type="checkbox" id="set-notify" /> Desktop notifications</label>
           <label class="switch"><input type="checkbox" id="set-sounds" /> Sounds</label>
         </div></fieldset>
+    </section>
+
+    <section class="card cta" data-v="stats" id="stats-cta" aria-label="Sample data" hidden>
+      <p><strong>Not enough data yet.</strong> Stats fill in after you track for a while.</p>
+      <button id="stats-sample" class="primary">See a sample day</button>
     </section>
 
     <section class="card score" data-v="stats" aria-label="Good posture">
@@ -143,6 +177,9 @@
         </div>
       </div>
       <div id="report-body"></div>
+      <div class="row cta-row no-print" id="report-cta" hidden>
+        <button id="report-sample" class="primary">See a sample day</button>
+      </div>
     </section>
 
   </main>

@@ -54,9 +54,9 @@ export function renderScore(recs: MinuteRec[], range: RangeId) {
   num.dataset.level = t.goodPct === null ? 'none' : t.goodPct >= GOOD_AT ? 'good' : t.goodPct >= POOR_BELOW ? 'mixed' : 'poor';
   $('score-side').replaceChildren(
     stat('Tracked', fmtDur(t.trackedS), 'In view'),
-    stat('Good', fmtDur(t.goodS), 'Within your baseline'),
-    stat('Bad', fmtDur(t.badS), 'Outside your baseline', t.badS > t.goodS),
-    stat('Cannot assess', fmtDur(t.unknownS), 'Too few landmarks'),
+    stat('Good', fmtDur(t.goodS), 'Sitting well'),
+    stat('Bad', fmtDur(t.badS), 'Needs fixing', t.badS > t.goodS),
+    stat('Cannot assess', fmtDur(t.unknownS), 'Could not see you well enough'),
     stat('Away', fmtDur(t.awayS), 'Not in view'),
   );
 }
@@ -222,12 +222,14 @@ export function renderDaily(all: MinuteRec[]) {
   }
 }
 
-export function renderReport(r: Report) {
+export function renderReport(r: Report, sample = false) {
   const box = $('report-body');
   box.replaceChildren();
   const rangeText = RANGES.find((x) => x.id === r.range)!.label;
-  box.append(el('p', 'report-meta', `${rangeText}. Built on this device from your stored data. Nothing is sent anywhere.`));
-  box.append(el('h3', 'report-headline', r.headline), el('p', 'report-detail', r.detail));
+  box.append(el('p', 'report-meta', sample ? `${rangeText}. Sample data: a simulated week, not your own history.` : `${rangeText}. Built on this device from your stored data. Nothing is sent anywhere.`));
+  const action = el('p', 'report-action');
+  action.append(el('strong', '', 'Do this first: '), document.createTextNode(r.action));
+  box.append(el('h3', 'report-headline', r.headline), action, el('p', 'report-detail', r.detail));
   if (r.enough) {
     if (!r.issues.length) box.append(el('p', 'note', 'No advice is needed for this range.'));
     r.issues.forEach((f, i) => {
