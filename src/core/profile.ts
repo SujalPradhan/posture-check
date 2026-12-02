@@ -1,6 +1,7 @@
 import { addDays, breakdown, eyeSummary, longestStreak, startOfDay, totals } from './insights.ts';
 import { badSeconds, MINUTE_MS, type MinuteRec } from './minutes.ts';
 import { buildReport, fmtDur, GROUPS } from './report.ts';
+import { buildProgress, type Progress } from './progress.ts';
 import type { CheckId } from './types.ts';
 
 export const MIN_DAYS = 3;
@@ -88,6 +89,7 @@ export interface Profile {
   mainIssue: MainIssue | null;
   milestones: Milestone[];
   advice: AdviceItem[];
+  progress: Progress | null;
 }
 
 export const dateText = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -240,7 +242,7 @@ function milestones(days: DayRow[], weeks: { week: Week; recs: MinuteRec[] }[], 
 
 const GROUP_BY_ID = new Map(GROUPS.map((g) => [g.id, g]));
 
-function adviceMetric(id: string, recs: MinuteRec[], days: number): { value: number; unit: string; metric: string; lowerIsBetter: boolean } | null {
+function adviceMetric(id: string, recs: MinuteRec[], days: number): { value: number; unit: string; metric: string; lowerIsBetter: boolean; show?: (v: number) => string } | null {
   const t = totals(recs);
   const g = GROUP_BY_ID.get(id);
   if (g) {
@@ -261,10 +263,12 @@ function adviceMetric(id: string, recs: MinuteRec[], days: number): { value: num
     }
     const longest = [...by.values()].map((l) => longestStreak(l)?.minutes ?? 0);
     if (!longest.length || days <= 0) return null;
-    return { value: longest.reduce((a, b) => a + b, 0) / longest.length, unit: 'min, average longest stretch a day', metric: 'longest sitting stretch', lowerIsBetter: true };
+    return { value: longest.reduce((a, b) => a + b, 0) / longest.length, unit: 'min, average longest stretch a day', metric: 'longest sitting stretch, averaged over the days', lowerIsBetter: true, show: (v) => fmtDur(v * 60) };
   }
   return null;
 }
+
+const shown = (m: { unit: string; show?: (v: number) => string }, v: number, withUnit = true) => (m.show ? m.show(v) : withUnit ? `${r1(v)} ${m.unit}` : String(r1(v)));
 
 function advice(all: MinuteRec[], days: DayRow[], now: number): AdviceItem[] {
   if (days.length < 7) return [];
@@ -298,7 +302,7 @@ function advice(all: MinuteRec[], days: DayRow[], now: number): AdviceItem[] {
     const move = verdict === 'better' ? 'It improved after that date.' : verdict === 'worse' ? 'It got worse after that date.' : 'There was no clear change after that date.';
     out.push({
       ...base, after: z.value, verdict,
-      text: `${when} In the 7 days before, ${b.metric} was ${r1(b.value)} ${b.unit}. Since, it has been ${r1(z.value)}. ${move} This is an association, not proof that the advice caused it.`,
+      text: `${when} In the 7 days before, ${b.metric} was ${shown(b, b.value)}. Since, it has been ${shown(b, z.value, false)}. ${move} This is an association, not proof that the advice caused it.`,
     });
   }
   return out.sort((a, b) => a.date - b.date);
@@ -313,7 +317,7 @@ export function buildProfile(all: MinuteRec[], now: number): Profile {
   const weeks = wk.map((w) => w.week);
   const base: Profile = {
     enough: false, since: days.length ? days[0].start : null, daysTracked: tracked.length, hours: totalS / 3600, thisWeekPct: null, firstWeekPct: null, change: null,
-    weeks, records: [], mainIssue: null, milestones: [], advice: [],
+    weeks, records: [], mainIssue: null, milestones: [], advice: [], progress: null,
   };
   if (tracked.length < MIN_DAYS) return base;
   const latest = weeks[weeks.length - 1];
@@ -322,7 +326,7 @@ export function buildProfile(all: MinuteRec[], now: number): Profile {
   const firstPct = firstWeek && firstWeek !== latest ? firstWeek.goodPct : null;
   const issue = mainIssue(upto, wk);
   const adv = advice(upto, days, now);
-  return {
+  const out: Profile = {
     ...base,
     enough: true,
     thisWeekPct: thisPct,
@@ -333,4 +337,6 @@ export function buildProfile(all: MinuteRec[], now: number): Profile {
     milestones: milestones(days, wk, issue, adv),
     advice: adv,
   };
+  out.progress = buildProgress(upto, now, out);
+  return out;
 }

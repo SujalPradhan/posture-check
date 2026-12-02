@@ -167,6 +167,18 @@
       <div class="stats" id="profile-stats"></div>
     </section>
 
+    <section class="card profile-progress" data-v="profile" id="profile-progress-card" aria-label="Progress over time">
+      <h2>Progress over time</h2>
+      <div id="profile-progress"></div>
+      <p class="note chart-line" id="profile-progress-readout" aria-live="polite"></p>
+      <p id="profile-progress-caption"></p>
+      <div class="chart-legend note">
+        <span class="key"><i class="dot good"></i>80% or more</span><span class="key"><i class="dot mixed"></i>50 to 79%</span><span class="key"><i class="dot poor"></i>Under 50%</span>
+        <span class="key"><i class="key-line"></i>7 day average</span><span class="key"><i class="key-dash"></i>Advice</span>
+      </div>
+      <ol class="ms-key" id="profile-progress-key"></ol>
+    </section>
+
     <section class="card profile-records" data-v="profile" id="profile-records-card" aria-label="Records and personal bests">
       <h2>Records and personal bests</h2>
       <div class="stats" id="profile-records"></div>
@@ -174,6 +186,8 @@
 
     <section class="card profile-issue" data-v="profile" id="profile-issue-card" aria-label="Main issue">
       <h2>Main issue and how it changed</h2>
+      <h3 class="chart-h" id="profile-issue-chart-title"></h3>
+      <div id="profile-issue-chart"></div>
       <div id="profile-issue"></div>
     </section>
 
@@ -188,8 +202,10 @@
     </section>
 
     <section class="card profile-weeks" data-v="profile" id="profile-weeks-card" aria-label="Week by week">
-      <h2>Week by week</h2>
-      <div class="table-wrap"><table id="profile-weeks"><thead><tr><th>Week</th><th>Days</th><th>Hours</th><th>Good</th><th>Top cause</th><th>Breaks</th><th>Blinks/min</th></tr></thead><tbody></tbody></table></div>
+      <details id="profile-weeks-details">
+        <summary>Week by week numbers</summary>
+        <div class="table-wrap"><table id="profile-weeks"><thead><tr><th>Week</th><th>Days</th><th>Hours</th><th>Good</th><th>Top cause</th><th>Breaks</th><th>Blinks/min</th></tr></thead><tbody></tbody></table></div>
+      </details>
     </section>
 
     <section class="card cta" data-v="stats" id="stats-cta" aria-label="Sample data" hidden>

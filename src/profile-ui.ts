@@ -1,6 +1,7 @@
 import type { Profile } from './core/profile.ts';
 import { dateText } from './core/profile.ts';
 import { stat } from './ui.ts';
+import { renderProgress } from './progress-ui.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -27,7 +28,8 @@ export interface Identity {
   role: string;
 }
 
-const SECTIONS = ['profile-summary', 'profile-records-card', 'profile-issue-card', 'profile-miles-card', 'profile-advice-card', 'profile-weeks-card'];
+const HEAD = ['Week', 'Days', 'Hours', 'Good', 'Top cause', 'Breaks', 'Blinks/min'];
+const SECTIONS = ['profile-summary', 'profile-progress-card', 'profile-records-card', 'profile-issue-card', 'profile-miles-card', 'profile-advice-card', 'profile-weeks-card'];
 
 export function renderProfile(p: Profile, who: Identity) {
   const input = $('profile-name') as HTMLInputElement;
@@ -61,22 +63,16 @@ export function renderProfile(p: Profile, who: Identity) {
 
   const box = $('profile-issue');
   box.replaceChildren();
+  $('profile-issue-chart-title').textContent = p.mainIssue ? `${p.mainIssue.label}, minutes per hour` : '';
+  $('profile-issue-chart-title').hidden = !p.mainIssue;
   if (!p.mainIssue) box.append(el('p', 'note', 'No bad-posture time recorded.'));
   else {
     const m = p.mainIssue;
     box.append(el('p', 'issue-name', m.label), el('p', 'note', m.summary));
-    const max = Math.max(...m.weeks.map((w) => w.minPerHour), 1);
-    for (const w of m.weeks) {
-      const row = el('div', 'wk');
-      const bar = el('div', 'meter');
-      const fill = el('div');
-      fill.style.width = `${Math.max(2, Math.round((w.minPerHour / max) * 100))}%`;
-      bar.append(fill);
-      row.append(el('span', 'wk-n', `Week ${w.n}`), bar, el('span', 'wk-v', `${r1(w.minPerHour)} min per hour`));
-      box.append(row);
-    }
     box.append(el('p', 'note', `Minutes of this cause for each hour tracked. ${m.weeks.every((w) => w.top) ? 'It was the top cause in every week.' : 'It was not the top cause every week.'}`));
   }
+
+  renderProgress(p, who.sample ? who.name : null);
 
   $('profile-milestones').replaceChildren(...p.milestones.map((m) => {
     const li = el('li');
@@ -104,7 +100,11 @@ export function renderProfile(p: Profile, who: Identity) {
       `Week ${w.n}${w.latest ? ' (this week)' : ''}`, String(w.days), r1(w.trackedS / 3600), pctText(w.goodPct),
       w.top ? `${w.top.label}, ${r1(w.top.minPerHour)} min/h` : '-', String(w.breaks), w.blinkRate === null ? '-' : r1(w.blinkRate),
     ];
-    for (const v of cells) tr.append(el('td', '', v));
+    cells.forEach((v, k) => {
+      const td = el('td', '', v);
+      td.dataset.label = HEAD[k];
+      tr.append(td);
+    });
     tr.firstElementChild!.append(el('small', 'wk-dates', `${shortDay(w.from)} to ${shortDay(w.to)}`));
     body.append(tr);
   }

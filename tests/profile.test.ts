@@ -215,3 +215,81 @@ test('the sample profile data is the same history the other views use', async ()
   assert.equal(rep.issues[0].id, p.mainIssue!.id);
   assert.ok(all.every((r) => r.good + badSeconds(r) + r.unknown + r.away <= 60.0001));
 });
+
+// progress chart data
+import { buildProgress, mondayTicks, rolling } from '../src/core/progress.ts';
+
+test('rolling average uses the tracked days in the trailing 7 and skips gaps', () => {
+  assert.deepEqual(rolling([10, 20, 30]), [10, 15, 20]);
+  assert.deepEqual(rolling([10, null, 30]), [10, 10, 20]);
+  const long = [...Array(7).fill(0), 70];
+  assert.equal(rolling(long)[7], 10, 'the window drops the 8th day back');
+  assert.deepEqual(rolling([null, null]), [null, null]);
+});
+
+test('progress: one dot per tracked day, line gaps on untracked days, rolling average follows', () => {
+  const day = (back: number) => at(9, 0, new Date(2026, 2, 5 - back));
+  const recs = [0, 1, 2, 4, 5].flatMap((b) => run(day(b), 240, (_, t) => minute(t, { forward: b === 4 ? 30 : 6 })));
+  recs.push(...run(day(3), 10, (_, t) => minute(t)));
+  const now = at(14, 0);
+  const p = buildProfile(recs, now);
+  const g = p.progress!;
+  assert.equal(g.n, 6);
+  assert.equal(g.days.length, 5, 'the 10 minute day is not a tracked day');
+  assert.deepEqual(g.days.map((d) => d.i), [0, 1, 3, 4, 5]);
+  assert.equal(g.avg[2], g.avg[1], 'the untracked day carries the average, not a dot');
+  assert.equal(g.avg.length, 6);
+  const dayOne = g.days[1];
+  assert.equal(dayOne.goodPct, 50);
+  assert.equal(g.avg[1], (g.days[0].goodPct + dayOne.goodPct) / 2);
+  assert.equal(g.worst!.goodPct, 50);
+  assert.equal(g.best!.goodPct, 90);
+});
+
+test('progress: Monday ticks and thinning', () => {
+  const from = new Date(2026, 1, 6).getTime();
+  const all = mondayTicks(from, 28);
+  assert.deepEqual(all.map((m) => new Date(m.t).getDate()), [9, 16, 23, 2]);
+  assert.deepEqual(all.map((m) => m.i), [3, 10, 17, 24]);
+  assert.ok(all.every((m) => new Date(m.t).getDay() === 1));
+  assert.deepEqual(mondayTicks(from, 28, 2).map((m) => m.i), [3, 17]);
+});
+
+test('progress: milestones, advice and weeks sit on the right days for the sample', () => {
+  const { now, p } = sample();
+  const g = p.progress!;
+  assert.equal(g.n, PROFILE_DAYS);
+  assert.equal(g.days.length, PROFILE_DAYS);
+  const first = g.milestones.find((m) => m.id === 'first')!;
+  assert.equal(first.i, 0);
+  for (const m of p.milestones) {
+    const at = g.milestones.find((x) => x.id === m.id)!;
+    assert.equal(addDays(g.from, at.i), startOfDay(m.t), m.id);
+  }
+  assert.equal(g.milestones.length, p.milestones.length);
+  const adv = g.advice.find((a) => a.id === 'forward')!;
+  assert.equal(adv.short, 'sit back and tuck chin');
+  assert.equal(addDays(g.from, adv.i), startOfDay(p.advice.find((a) => a.id === 'forward')!.date));
+  assert.deepEqual(g.weeks.map((w) => [w.i0, w.i1]), [[0, 6], [7, 13], [14, 20], [21, 27]]);
+  assert.equal(addDays(g.from, g.n - 1), startOfDay(now));
+  assert.equal(g.issue!.id, 'forward');
+  assert.ok(g.issueAvg[27]! < g.issueAvg[6]!, 'forward head falls');
+  assert.ok(g.avg[27]! > g.avg[6]! + 10, 'rolling average rises');
+  assert.equal(g.dips.length >= 1, true);
+  assert.ok(g.dips.every((d) => d.t >= p.weeks[1].from));
+});
+
+test('progress: absent below 3 tracked days', () => {
+  const recs = [...run(at(9, 0), 120, (_, t) => minute(t)), ...run(at(9, 0, new Date(2026, 2, 4)), 120, (_, t) => minute(t))];
+  assert.equal(buildProfile(recs, at(12, 0)).progress, null);
+});
+
+test('sitting advice uses hours and minutes, not decimal minutes', () => {
+  const day = (back: number) => at(9, 0, new Date(2026, 2, 5 - back));
+  const recs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((b) => run(day(b), 159, (_, t) => minute(t)));
+  const p = buildProfile(recs, at(14, 0));
+  const s = p.advice.find((a) => a.id === 'sitting');
+  assert.ok(s, 'sitting advice present');
+  assert.match(s!.text, /2 h 39 min/);
+  assert.doesNotMatch(s!.text, /\d\.\d min/);
+});

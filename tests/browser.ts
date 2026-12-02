@@ -11,12 +11,14 @@ import { afternoonSession, at, minute, run } from './synthetic.ts';
 const DIST = join(import.meta.dirname, '..', 'dist');
 const SHOTS = resolve(process.env.POSTURE_SHOTS ?? './test-output');
 const REPORT_SHOTS = resolve(process.env.POSTURE_REPORT_SHOTS ?? join(SHOTS, 'report'));
+const CHART_SHOTS = resolve(process.env.POSTURE_CHART_SHOTS ?? join(SHOTS, 'chart'));
 const PROFILE_SHOTS = resolve(process.env.POSTURE_PROFILE_SHOTS ?? join(SHOTS, 'profile'));
 const DEMO_SHOTS = resolve(process.env.POSTURE_DEMO_SHOTS ?? join(SHOTS, 'demo'));
 mkdirSync(SHOTS, { recursive: true });
 mkdirSync(REPORT_SHOTS, { recursive: true });
 mkdirSync(DEMO_SHOTS, { recursive: true });
 mkdirSync(PROFILE_SHOTS, { recursive: true });
+mkdirSync(CHART_SHOTS, { recursive: true });
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.svg': 'image/svg+xml',
@@ -833,7 +835,28 @@ async function main() {
         assert.ok((await page.locator('#profile-records .stat').count()) >= 6);
         assert.match(await text(page, '#profile-records'), /Best day[\s\S]*Longest good-posture run[\s\S]*Most breaks in a day[\s\S]*Best blink rate/);
         assert.match(await text(page, '#profile-issue'), /Forward head took .* week 1 .* week 4, down \d+%/);
-        assert.equal(await page.locator('#profile-issue .wk').count(), 4);
+        assert.equal(await page.locator('#profile-issue .wk').count(), 0, 'week bars are replaced by the chart');
+        const cap = await text(page, '#profile-progress-caption');
+        assert.match(cap, /^Jamie's good posture rose from about \d+% in week 1 to about \d+% this week/);
+        assert.equal(await page.locator('#progress-svg circle.pdot').count(), 28, 'a dot per tracked day');
+        assert.equal(await page.locator('#issue-svg circle.pdot').count(), 28);
+        assert.equal(await page.locator('#progress-svg .week-t').count(), 4);
+        assert.equal(await page.locator('#progress-svg .ms-mark').count(), 5);
+        assert.ok((await page.locator('#progress-svg .advice-line').count()) >= 2);
+        assert.match((await page.locator('#progress-svg .advice-t').first().textContent())!, /Advice: sit back and tuck chin/);
+        assert.match((await page.locator('#progress-svg circle.pdot title').first().textContent())!, /% good, .* tracked, top cause/);
+        await page.locator('#progress-svg circle.pdot').nth(5).dispatchEvent('click');
+        assert.match(await text(page, '#profile-progress-readout'), /% good/);
+        for (const id of ['#progress-svg', '#issue-svg']) {
+          const bw = await page.evaluate((sel) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return [r.left, r.right, innerWidth]; }, id);
+          assert.ok(bw[0] >= 0 && bw[1] <= bw[2], `${id} inside viewport ${bw}`);
+        }
+        assert.equal(await page.locator('#profile-weeks-details').evaluate((d: HTMLDetailsElement) => d.open), false);
+        assert.match(await text(page, '#profile-advice'), /\d h \d+ min/);
+        assert.doesNotMatch(await text(page, '#profile-advice'), /\d\.\d min,? average/);
+        await page.screenshot({ path: `${CHART_SHOTS}/profile-chart-${w}x${h}.png`, fullPage: true });
+        await page.locator('#profile-weeks-details summary').click();
+        await page.screenshot({ path: `${CHART_SHOTS}/profile-chart-table-open-${w}x${h}.png`, fullPage: true });
         const ms = await text(page, '#profile-milestones');
         for (const t of ['First calibration', 'First 80% day', '5-day streak above 70%', 'Forward head halved']) assert.match(ms, new RegExp(t));
         assert.ok((await page.locator('#profile-advice .advice').count()) >= 2);
@@ -898,6 +921,8 @@ async function main() {
       assert.match(await text(page, '#profile-stats'), /Change vs first week\s+-/);
       assert.equal(await page.locator('#profile-weeks tbody tr').count(), 1);
       assert.match(await text(page, '#profile-role'), /Tracked on this device/);
+      assert.equal(await page.locator('#progress-svg circle.pdot').count(), 4, 'real profile chart uses the real days');
+      assert.match(await text(page, '#profile-progress-caption'), /^Your good posture is about 80% this week/);
       assert.match(await text(page, '#profile-advice'), /7 days of history/);
       await page.click('.tab[data-view="stats"]');
       await page.click('.seg-btn[data-range="7d"]');
