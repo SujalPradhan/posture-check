@@ -11,10 +11,12 @@ import { afternoonSession, at, minute, run } from './synthetic.ts';
 const DIST = join(import.meta.dirname, '..', 'dist');
 const SHOTS = resolve(process.env.POSTURE_SHOTS ?? './test-output');
 const REPORT_SHOTS = resolve(process.env.POSTURE_REPORT_SHOTS ?? join(SHOTS, 'report'));
+const PROFILE_SHOTS = resolve(process.env.POSTURE_PROFILE_SHOTS ?? join(SHOTS, 'profile'));
 const DEMO_SHOTS = resolve(process.env.POSTURE_DEMO_SHOTS ?? join(SHOTS, 'demo'));
 mkdirSync(SHOTS, { recursive: true });
 mkdirSync(REPORT_SHOTS, { recursive: true });
 mkdirSync(DEMO_SHOTS, { recursive: true });
+mkdirSync(PROFILE_SHOTS, { recursive: true });
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.svg': 'image/svg+xml',
@@ -646,7 +648,7 @@ async function main() {
         assert.match(g, /Sit up straight and press Calibrate/);
         assert.match(g, /keep this tab open/);
         assert.equal(await page.locator('#guide-sample').isVisible(), true);
-        assert.match(await text(page, '#guide-sample'), /See a sample day/);
+        assert.match(await text(page, '#guide-sample'), /See a sample profile/);
         assert.equal(await page.locator('#guide-steps li[data-step="1"]').getAttribute('data-state'), 'now');
         assert.equal(await page.locator('#check-cards').isVisible(), false, 'metric cards are behind Details');
         assert.equal(await page.locator('#hero-today').isVisible(), false);
@@ -707,7 +709,8 @@ async function main() {
       await page.click('#guide-sample');
       assert.equal(await page.locator('#sample-bar').isVisible(), true);
       assert.match(await text(page, '#sample-bar'), /Showing sample data/);
-      assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'stats');
+      assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'profile');
+      await page.click('.tab[data-view="stats"]');
       assert.equal(await page.locator('.seg-btn[aria-pressed="true"]').getAttribute('data-range'), '7d');
       assert.match(await text(page, '#score-num'), /^\d+%$/);
       assert.equal(await page.locator('#history-table tbody tr').count(), 7);
@@ -790,6 +793,7 @@ async function main() {
     await step('sample day before 10 am is a full day and views work at 390x844', async () => {
       const { ctx, page, errors } = await ctxFor(browser, url, { width: 390, height: 844, now: new Date(2026, 2, 5, 7, 30) });
       await page.click('#guide-sample');
+      await page.click('.tab[data-view="stats"]');
       assert.match(await text(page, '#score-num'), /^\d+%$/);
       await page.click('.seg-btn[data-range="today"]');
       assert.match(await text(page, '#score-num'), /^\d+%$/);
@@ -801,6 +805,105 @@ async function main() {
       await page.click('.tab[data-view="report"]');
       assert.ok((await page.locator('.finding.pattern').count()) >= 1);
       await page.screenshot({ path: `${DEMO_SHOTS}/report-390x844.png`, fullPage: true });
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+
+    for (const [w, h] of [[1280, 800], [390, 844]] as const) {
+      await step(`sample profile walkthrough: Profile, Stats, Report agree, nothing real is touched, ${w}x${h}`, async () => {
+        const { ctx, page, errors } = await ctxFor(browser, url, { width: w, height: h, now: SAMPLE_NOW });
+        await seedPage(page, run(at(13, 0), 25, (_, t) => minute(t, { slouch: 10 }, { blinks: 15, observed: 60 })));
+        const realBefore = await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)]));
+        await page.click('#guide-sample');
+        assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'profile');
+        assert.equal(await page.locator('#sample-bar').isVisible(), true);
+        assert.equal(await page.locator('#btn-exit-sample').isVisible(), true);
+        assert.equal(await page.locator('#range-bar').isVisible(), false);
+        assert.equal(await page.locator('#profile-badge').isVisible(), true);
+        assert.equal(await page.locator('#profile-name').isVisible(), false, 'the sample name is not editable');
+        assert.equal(await page.locator('#profile-title').textContent(), 'Jamie');
+        assert.equal(await text(page, '#profile-avatar'), 'J');
+        assert.equal(await text(page, '#profile-role'), 'Designer, works at a laptop 9:30 to 6');
+        assert.match(await text(page, '#profile-since'), /^Using the app since .*\b(Feb 6|6 Feb)$/);
+        const stats = await text(page, '#profile-stats');
+        const pct = Number(/Good posture this week\s+(\d+)%/.exec(stats)![1]);
+        assert.match(stats, /Change vs first week\s+\+\d+ pts/);
+        assert.match(stats, /Days tracked\s+28/);
+        assert.match(stats, /Total hours\s+\d+/);
+        assert.ok((await page.locator('#profile-records .stat').count()) >= 6);
+        assert.match(await text(page, '#profile-records'), /Best day[\s\S]*Longest good-posture run[\s\S]*Most breaks in a day[\s\S]*Best blink rate/);
+        assert.match(await text(page, '#profile-issue'), /Forward head took .* week 1 .* week 4, down \d+%/);
+        assert.equal(await page.locator('#profile-issue .wk').count(), 4);
+        const ms = await text(page, '#profile-milestones');
+        for (const t of ['First calibration', 'First 80% day', '5-day streak above 70%', 'Forward head halved']) assert.match(ms, new RegExp(t));
+        assert.ok((await page.locator('#profile-advice .advice').count()) >= 2);
+        assert.match(await text(page, '#profile-advice'), /association, not proof/);
+        assert.equal(await page.locator('#profile-weeks tbody tr').count(), 4);
+        assert.match(await text(page, '#profile-weeks tbody tr:last-child'), new RegExp(`this week[\\s\\S]*${pct}%`));
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(over <= 0, `overflow ${over}`);
+        await page.screenshot({ path: `${PROFILE_SHOTS}/profile-${w}x${h}.png`, fullPage: true });
+
+        await page.click('.tab[data-view="stats"]');
+        assert.equal(await page.locator('.seg-btn[aria-pressed="true"]').getAttribute('data-range'), '7d');
+        assert.equal(await text(page, '#score-num'), `${pct}%`, 'Stats 7 days equals the profile week');
+        assert.equal(await text(page, '#cause-list .cause-name'), 'Forward head');
+        await page.screenshot({ path: `${PROFILE_SHOTS}/stats-${w}x${h}.png`, fullPage: true });
+        await page.click('.seg-btn[data-range="today"]');
+        assert.match(await text(page, '#score-num'), /^\d+%$/);
+        await page.click('.tab[data-view="report"]');
+        await page.click('.seg-btn[data-range="7d"]');
+        assert.match(await text(page, '.report-headline'), new RegExp(`good ${pct}% of the time`));
+        await page.click('.tab[data-view="profile"]');
+        assert.equal(await page.locator('#profile-title').textContent(), 'Jamie');
+
+        const mid = await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)]));
+        assert.equal(mid, realBefore, 'real history is untouched while the sample profile is open');
+        await page.click('#btn-exit-sample');
+        assert.equal(await page.locator('#sample-bar').isVisible(), false);
+        assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'live', 'back to the view it was opened from');
+        await page.click('.tab[data-view="profile"]');
+        assert.equal(await page.locator('#profile-badge').isVisible(), false);
+        assert.equal(await page.locator('#profile-name').isVisible(), true);
+        assert.equal(await page.locator('#profile-empty').isVisible(), true, '25 real minutes is not enough for a profile');
+        assert.equal(await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)])), realBefore);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+
+    await step('real profile: friendly empty state, editable local name, shows once there are 3 days', async () => {
+      const { ctx, page, errors } = await ctxFor(browser, url, { now: SAMPLE_NOW });
+      await page.evaluate(() => (window as any).__pc.ready());
+      await page.click('.tab[data-view="profile"]');
+      assert.equal(await page.locator('#profile-empty').isVisible(), true);
+      assert.match(await text(page, '#profile-empty'), /Not enough history yet/);
+      assert.equal(await text(page, '#profile-sample'), 'See a sample profile');
+      assert.equal(await page.locator('#profile-summary').isVisible(), false);
+      assert.equal(await text(page, '#profile-avatar'), '?');
+      await page.fill('#profile-name', 'Riley Stone');
+      assert.equal(await page.locator('#profile-title').textContent(), 'Riley Stone');
+      assert.equal(await text(page, '#profile-avatar'), 'RS');
+      assert.equal(await page.evaluate(() => localStorage.getItem('pc.name.v1')), '"Riley Stone"');
+      await page.reload();
+      await page.evaluate(() => (window as any).__pc.ready());
+      await page.click('.tab[data-view="profile"]');
+      assert.equal(await page.inputValue('#profile-name'), 'Riley Stone');
+      const day = (back: number) => at(9, 0, new Date(2026, 2, 5 - back));
+      const recs = [0, 1, 2, 3].flatMap((b) => run(day(b), b === 0 ? 120 : 240, (_, t) => minute(t, { forward: 12 }, { blinks: 14, observed: 60 })));
+      await seedPage(page, recs);
+      assert.equal(await page.locator('#profile-empty').isVisible(), false);
+      assert.match(await text(page, '#profile-stats'), /Days tracked\s+4/);
+      assert.match(await text(page, '#profile-stats'), /Good posture this week\s+80%/);
+      assert.match(await text(page, '#profile-stats'), /Change vs first week\s+-/);
+      assert.equal(await page.locator('#profile-weeks tbody tr').count(), 1);
+      assert.match(await text(page, '#profile-role'), /Tracked on this device/);
+      assert.match(await text(page, '#profile-advice'), /7 days of history/);
+      await page.click('.tab[data-view="stats"]');
+      await page.click('.seg-btn[data-range="7d"]');
+      assert.equal(await text(page, '#score-num'), '80%');
+      await page.click('.tab[data-view="profile"]');
+      await page.click('#btn-sample').catch(() => undefined);
       assert.deepEqual(errors, []);
       await ctx.close();
     });
@@ -877,7 +980,7 @@ async function main() {
         assert.equal(await page.locator('#session-end').isVisible(), true);
         assert.match(await text(page, '#end-score'), /^You sat well for \d+% of the session\.$/);
         assert.match(await text(page, '#end-list'), /drifting forward/);
-        assert.equal(await text(page, '#end-sample'), 'See a sample day');
+        assert.equal(await text(page, '#end-sample'), 'See a sample profile');
         assert.equal(await text(page, '#end-camera'), 'Start my camera');
         assert.equal(await page.locator('#session-panel').isVisible(), false);
         assert.equal(await page.locator('#sample-figure').isVisible(), false);

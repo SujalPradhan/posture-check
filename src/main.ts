@@ -7,9 +7,12 @@ import { legacyToMinutes, sanitizeMinute, type MinuteRec } from './core/minutes.
 import { buildReport, reportText } from './core/report.ts';
 import { rangeBounds, selectRange, startOfDay, totals, type RangeId } from './core/insights.ts';
 import { ISSUE_FIX } from './core/checks.ts';
+import { buildProfile } from './core/profile.ts';
 import { SampleMode } from './core/sample-mode.ts';
+import { SAMPLE_PERSON } from './core/sample.ts';
 import { guideAt, SampleSession, scriptedPose, SESSION_MS, STEP_MS } from './core/session.ts';
 import { SessionStats } from './core/session-stats.ts';
+import { renderProfile } from './profile-ui.ts';
 import { drawFigure } from './figure.ts';
 import { toCsv, toJson } from './core/export.ts';
 import { createStore } from './db.ts';
@@ -19,7 +22,7 @@ import { Ticker } from './ticker.ts';
 import { alertUser, askNotificationPermission } from './notify.ts';
 import { Pip, pipSupported } from './pip.ts';
 import { drawOverlay } from './overlay.ts';
-import { clearAll, dropLegacyHistory, loadBaseline, loadLegacyHistory, loadSettings, saveBaseline, saveSettings } from './store.ts';
+import { clearAll, dropLegacyHistory, loadBaseline, loadLegacyHistory, loadName, loadSettings, saveBaseline, saveName, saveSettings } from './store.ts';
 import { buildRangeBar, renderCauses, renderDaily, renderReport, renderScore, renderSummaries, renderTrend, syncRangeBar } from './stats-ui.ts';
 import {
   buildChecks, mmss, renderCalibrationBar, renderCamera, renderChecks, renderEyes, renderGuide, renderHero,
@@ -35,8 +38,10 @@ const engine = new Engine(settings, loadBaseline());
 const tracker = new Tracker();
 const pip = new Pip();
 const { backend, store } = createStore();
-let view: 'live' | 'stats' | 'report' = 'live';
+type View = 'live' | 'stats' | 'report' | 'profile';
+let view: View = 'live';
 let range: RangeId = 'today';
+let profileName = loadName();
 const sampleMode = new SampleMode(store);
 const shown = () => sampleMode.store;
 const nowMs = () => sampleMode.now();
@@ -45,7 +50,7 @@ let sessionTimer = 0;
 let sessionStart = 0;
 let sessionStats: SessionStats | null = null;
 let figureFrame = 0;
-let before: { view: 'live' | 'stats' | 'report'; range: RangeId } | null = null;
+let before: { view: View; range: RangeId } | null = null;
 let todayInfo: { pct: number | null; fix: string; has: boolean } = { pct: null, fix: '-', has: false };
 let storeReady = false;
 let lastData = 0;
@@ -299,6 +304,13 @@ function renderData(force = false) {
   if (!session) renderTimeline(selectRange(all, 'today', now), startOfDay(now));
   renderToday(all, now);
   if (view === 'live') return;
+  if (view === 'profile') {
+    const sample = sampleMode.active;
+    renderProfile(buildProfile(all, now), sample
+      ? { sample, name: SAMPLE_PERSON.name, role: SAMPLE_PERSON.role }
+      : { sample, name: profileName, role: 'Tracked on this device' });
+    return;
+  }
   const recs = selectRange(all, range, now);
   const rep = buildReport(all, range, now);
   const sample = sampleMode.active;
@@ -313,12 +325,12 @@ function renderData(force = false) {
   } else renderReport(rep, sample);
 }
 
-function setView(v: typeof view) {
+function setView(v: View) {
   view = v;
   $('main').dataset.view = v;
   document.body.dataset.view = v;
   for (const b of document.querySelectorAll<HTMLButtonElement>('.tab')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
-  $('range-bar').hidden = v === 'live';
+  $('range-bar').hidden = v === 'live' || v === 'profile';
   try {
     history.replaceState(null, '', v === 'live' ? location.pathname + location.search : `#${v}`);
   } catch {
@@ -468,7 +480,7 @@ async function enterSample() {
   $('btn-clear').hidden = true;
   $('store-note').textContent = 'Sample data. Exports are labelled sample, and nothing here is saved or mixed with your own history.';
   showResumed();
-  setView(view === 'live' ? 'stats' : view);
+  setView(view === 'live' ? 'profile' : view);
   render();
 }
 
@@ -496,7 +508,7 @@ function bind() {
   });
   syncSettingsForm(settings);
   $('btn-camera').addEventListener('click', () => (wanted ? stop() : void start()));
-  for (const id of ['btn-sample', 'guide-sample', 'stats-sample', 'report-sample']) $(id).addEventListener('click', () => void enterSample());
+  for (const id of ['btn-sample', 'guide-sample', 'stats-sample', 'report-sample', 'profile-sample']) $(id).addEventListener('click', () => void enterSample());
   for (const id of ['btn-play-session', 'guide-play']) $(id).addEventListener('click', () => (session ? stopSession(false) : playSession()));
   $('end-sample').addEventListener('click', () => void enterSample());
   $('end-camera').addEventListener('click', () => void start());
@@ -563,8 +575,13 @@ function bind() {
     clearAll();
     location.reload();
   });
-  for (const t of document.querySelectorAll<HTMLButtonElement>('.tab')) t.addEventListener('click', () => setView(t.dataset.view as typeof view));
+  for (const t of document.querySelectorAll<HTMLButtonElement>('.tab')) t.addEventListener('click', () => setView(t.dataset.view as View));
   buildRangeBar(range, setRange);
+  $('profile-name').addEventListener('input', (e) => {
+    profileName = (e.target as HTMLInputElement).value;
+    saveName(profileName);
+    renderData(true);
+  });
   $('btn-copy-report').addEventListener('click', async () => {
     const text = (sampleMode.active ? 'SAMPLE DATA: simulated, not real tracking.\n\n' : '') + reportText(buildReport(shown().all(), range, nowMs()));
     let ok = false;
@@ -626,7 +643,7 @@ async function initStore() {
   renderData(true);
 }
 const storeInit = initStore();
-if (location.hash === '#stats' || location.hash === '#report') setView(location.hash.slice(1) as typeof view);
+if (['#stats', '#report', '#profile'].includes(location.hash)) setView(location.hash.slice(1) as View);
 
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   (window as unknown as Record<string, unknown>).__pc = {

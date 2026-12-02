@@ -1,5 +1,5 @@
 import { HistoryStore, memoryBackend } from './history-store.ts';
-import { generateSample, sampleNow } from './sample.ts';
+import { generateProfileSample, sampleNow } from './sample.ts';
 
 /**
  * Holds simulated history in a separate in-memory store. The real store is never written to,
@@ -27,7 +27,7 @@ export class SampleMode {
   async enter(real = Date.now()): Promise<void> {
     const anchor = sampleNow(real);
     const store = new HistoryStore(memoryBackend());
-    await store.addMany(generateSample(anchor), anchor);
+    await store.addMany(generateProfileSample(anchor), anchor);
     await store.load(anchor);
     this.sample = { store, anchor, since: real };
   }

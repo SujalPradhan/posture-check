@@ -10,7 +10,7 @@
 <body>
   <div class="bars" id="bars">
     <div id="sample-bar" class="sample-bar no-print" role="status" hidden>
-      <span><strong>Showing sample data.</strong> This is a simulated week, not your own history. Nothing here is saved.</span>
+      <span><strong>Showing sample data.</strong> This is a simulated profile with 4 weeks of history, not your own. Nothing here is saved.</span>
       <button id="btn-exit-sample">Exit sample</button>
     </div>
 
@@ -38,6 +38,7 @@
     <button class="tab" data-view="live" aria-pressed="true">Live</button>
     <button class="tab" data-view="stats" aria-pressed="false">Stats</button>
     <button class="tab" data-view="report" aria-pressed="false">Report</button>
+    <button class="tab" data-view="profile" aria-pressed="false">Profile</button>
     <div class="seg" id="range-bar" role="group" aria-label="Time range" hidden></div>
   </nav>
 
@@ -49,7 +50,7 @@
       <ul class="end-list" id="end-list"></ul>
       <p class="note">This was a script. Nothing was saved and no camera was used.</p>
       <div class="row">
-        <button id="end-sample" class="primary">See a sample day</button>
+        <button id="end-sample" class="primary">See a sample profile</button>
         <button id="end-camera" class="primary">Start my camera</button>
         <button id="end-dismiss" class="ghost">Close</button>
       </div>
@@ -63,10 +64,10 @@
         <li data-step="3"><span class="num">3</span><span><strong>Just work and keep this tab open.</strong> You get a nudge when your posture slips.</span></li>
       </ol>
       <div class="row">
-        <button id="guide-sample" class="primary">See a sample day</button>
+        <button id="guide-sample" class="primary">See a sample profile</button>
         <button id="guide-play">Play sample session</button>
       </div>
-      <p class="note">No camera or no data yet? The sample shows what the app looks like after a week of use.</p>
+      <p class="note">No camera or no data yet? The sample profile shows what the app looks like after four weeks of use.</p>
     </section>
 
     <section class="hero card" data-v="live" id="hero" data-kind="idle" aria-live="polite">
@@ -85,7 +86,7 @@
         <p class="session-explain" id="session-explain"></p>
       </div>
       <div class="row demo-row no-print" id="demo-row">
-        <button id="btn-sample" class="ghost">See a sample day</button>
+        <button id="btn-sample" class="ghost">See a sample profile</button>
         <button id="btn-play-session" class="ghost">Play sample session</button>
         <button id="btn-details" class="ghost" aria-expanded="false" aria-controls="check-cards">Details</button>
       </div>
@@ -145,9 +146,55 @@
         </div></fieldset>
     </section>
 
+    <section class="card profile-head" data-v="profile" id="profile-head" aria-label="Profile">
+      <div class="avatar" id="profile-avatar" aria-hidden="true">?</div>
+      <div class="profile-id">
+        <span class="badge-sample" id="profile-badge" hidden>Sample profile</span>
+        <h2 id="profile-title">Your profile</h2>
+        <label class="name-field" id="name-field">Display name <input type="text" id="profile-name" maxlength="40" autocomplete="off" placeholder="Add your name" /></label>
+        <p class="profile-role" id="profile-role"></p>
+        <p class="profile-since" id="profile-since"></p>
+      </div>
+    </section>
+
+    <section class="card cta" data-v="profile" id="profile-empty" aria-label="Not enough history" hidden>
+      <p id="profile-empty-text"><strong>Not enough history yet.</strong> Your profile fills in after you have tracked on 3 different days.</p>
+      <button id="profile-sample" class="primary">See a sample profile</button>
+    </section>
+
+    <section class="card profile-summary" data-v="profile" id="profile-summary" aria-label="Summary">
+      <h2>Summary</h2>
+      <div class="stats" id="profile-stats"></div>
+    </section>
+
+    <section class="card profile-records" data-v="profile" id="profile-records-card" aria-label="Records and personal bests">
+      <h2>Records and personal bests</h2>
+      <div class="stats" id="profile-records"></div>
+    </section>
+
+    <section class="card profile-issue" data-v="profile" id="profile-issue-card" aria-label="Main issue">
+      <h2>Main issue and how it changed</h2>
+      <div id="profile-issue"></div>
+    </section>
+
+    <section class="card profile-miles" data-v="profile" id="profile-miles-card" aria-label="Milestones">
+      <h2>Milestones</h2>
+      <ol class="timeline-list" id="profile-milestones"></ol>
+    </section>
+
+    <section class="card profile-advice" data-v="profile" id="profile-advice-card" aria-label="Advice and whether it helped">
+      <h2>Advice given and whether it helped</h2>
+      <div id="profile-advice"></div>
+    </section>
+
+    <section class="card profile-weeks" data-v="profile" id="profile-weeks-card" aria-label="Week by week">
+      <h2>Week by week</h2>
+      <div class="table-wrap"><table id="profile-weeks"><thead><tr><th>Week</th><th>Days</th><th>Hours</th><th>Good</th><th>Top cause</th><th>Breaks</th><th>Blinks/min</th></tr></thead><tbody></tbody></table></div>
+    </section>
+
     <section class="card cta" data-v="stats" id="stats-cta" aria-label="Sample data" hidden>
       <p><strong>Not enough data yet.</strong> Stats fill in after you track for a while.</p>
-      <button id="stats-sample" class="primary">See a sample day</button>
+      <button id="stats-sample" class="primary">See a sample profile</button>
     </section>
 
     <section class="card score" data-v="stats" aria-label="Good posture">
@@ -199,7 +246,7 @@
       </div>
       <div id="report-body"></div>
       <div class="row cta-row no-print" id="report-cta" hidden>
-        <button id="report-sample" class="primary">See a sample day</button>
+        <button id="report-sample" class="primary">See a sample profile</button>
       </div>
     </section>
 

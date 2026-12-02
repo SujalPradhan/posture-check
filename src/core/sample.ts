@@ -35,7 +35,7 @@ interface Seg {
 }
 
 /** Minute-of-day segments for one day. Gaps between segments are not tracked. */
-function schedule(weekend: boolean, r: () => number): Seg[] {
+function schedule(weekend: boolean, r: () => number, breakChance = 0.7): Seg[] {
   const j = (n: number) => Math.round((r() - 0.5) * 2 * n);
   if (weekend) {
     const a = 12 * 60 + 30 + j(10);
@@ -50,8 +50,8 @@ function schedule(weekend: boolean, r: () => number): Seg[] {
   const lunch = 12 * 60 + 55 + j(15);
   const lunchEnd = lunch + 40 + Math.round(r() * 15);
   const out: Seg[] = [];
-  const morningBreak = r() < 0.7;
-  const afternoonBreak = r() < 0.7;
+  const morningBreak = r() < breakChance;
+  const afternoonBreak = r() < breakChance;
   const bAt = 11 * 60 + 5 + j(10);
   const cAt = 15 * 60 + 30 + j(10);
   const end = 17 * 60 + 50 + Math.round(r() * 15);
@@ -83,11 +83,14 @@ interface DayPlan {
   weekend: boolean;
   quality: number;
   seed: number;
+  /** 0 to 1: how well the person keeps up breaks and the 20-20-20 habit. */
+  care?: number;
 }
 
 function dayMinutes(plan: DayPlan): MinuteRec[] {
   const r = mulberry(plan.seed);
-  const segs = schedule(plan.weekend, r);
+  const care = plan.care ?? 0;
+  const segs = schedule(plan.weekend, r, 0.7 + 0.25 * care);
   const out: MinuteRec[] = [];
   let since = 0;
   let awayRun = 0;
@@ -118,12 +121,12 @@ function dayMinutes(plan: DayPlan): MinuteRec[] {
       rec.unknown = unknown;
       rec.good = 60 - bad - unknown;
       rec.observed = 60 - unknown;
-      const rate = clamp(17 - 10 * Math.min(1, since / 75) - 1.5 * x * (q > 1.5 ? 1.5 : 1) + (r() - 0.5) * 3, 3, 20);
+      const rate = clamp(17 - 10 * Math.min(1, since / 75) - 1.5 * x * (q > 1.5 ? 1.5 : 1) + (r() - 0.5) * 3 + 2.5 * care, 3, 20);
       rec.blinks = Math.round((rate * rec.observed) / 60);
       rec.incomplete = Math.round(rec.blinks * clamp(0.15 + 0.2 * x + (r() - 0.5) * 0.1, 0, 1));
       if (r() < 0.03 + 0.05 * x) rec.touches = 1;
       if (since % 20 === 19) {
-        const done = r() < clamp(0.62 - 0.3 * x - (q > 1.5 ? 0.2 : 0), 0.1, 0.9);
+        const done = r() < clamp(0.62 - 0.3 * x - (q > 1.5 ? 0.2 : 0) + 0.25 * care, 0.1, 0.9);
         if (done) rec.twentyDone = 1;
         else rec.twentySkipped = 1;
       }
@@ -177,4 +180,37 @@ export function sampleNow(real: number, seed = SAMPLE_SEED): number {
     }
   }
   return at;
+}
+
+export const SAMPLE_PERSON = {
+  name: 'Jamie',
+  role: 'Designer, works at a laptop 9:30 to 6',
+};
+
+export const PROFILE_DAYS = 28;
+const WEEK_QUALITY = [1.55, 1.25, 0.8, 0.62];
+const WEEK_CARE = [0, 0.15, 0.7, 1];
+
+function profilePlans(now: number, seed: number): DayPlan[] {
+  const today = startOfDay(now);
+  const days = Array.from({ length: PROFILE_DAYS }, (_, i) => dayAt(today, i - (PROFILE_DAYS - 1)));
+  const isWeekend = (d: number) => [0, 6].includes(new Date(d).getDay());
+  const work = days.filter((d) => !isWeekend(d));
+  const bad = work[Math.floor(work.length * 0.65)];
+  const good = work[work.length - 4];
+  return days.map((start, i) => {
+    const week = Math.floor(i / 7);
+    const weekend = isWeekend(start);
+    const rr = mulberry(seed * 31 + i * 7919);
+    const base = WEEK_QUALITY[week];
+    const quality = start === bad ? 1.9 : start === good ? 0.2 : weekend ? base * 1.2 : base * (0.9 + rr() * 0.2);
+    return { start, weekend, quality, care: WEEK_CARE[week], seed: seed * 977 + i * 104729 };
+  });
+}
+
+/** Four weeks ending on the day of `now`: poor at first, then better as the person acts on the advice. */
+export function generateProfileSample(now: number, seed = SAMPLE_SEED): MinuteRec[] {
+  const recs: MinuteRec[] = [];
+  for (const p of profilePlans(now, seed)) for (const r of dayMinutes(p)) if (r.t <= now) recs.push(r);
+  return recs;
 }

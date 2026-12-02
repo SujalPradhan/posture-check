@@ -18,7 +18,7 @@ export const startOfDay = (ms: number): number => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
-const addDays = (ms: number, n: number): number => {
+export const addDays = (ms: number, n: number): number => {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
 };

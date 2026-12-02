@@ -226,7 +226,7 @@ export function renderReport(r: Report, sample = false) {
   const box = $('report-body');
   box.replaceChildren();
   const rangeText = RANGES.find((x) => x.id === r.range)!.label;
-  box.append(el('p', 'report-meta', sample ? `${rangeText}. Sample data: a simulated week, not your own history.` : `${rangeText}. Built on this device from your stored data. Nothing is sent anywhere.`));
+  box.append(el('p', 'report-meta', sample ? `${rangeText}. Sample data: a simulated profile, not your own history.` : `${rangeText}. Built on this device from your stored data. Nothing is sent anywhere.`));
   const action = el('p', 'report-action');
   action.append(el('strong', '', 'Do this first: '), document.createTextNode(r.action));
   box.append(el('h3', 'report-headline', r.headline), action, el('p', 'report-detail', r.detail));

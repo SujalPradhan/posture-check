@@ -55,7 +55,7 @@ export interface Report {
   disclaimer: string;
 }
 
-interface Group {
+export interface Group {
   id: string;
   ids: CheckId[];
   title: string;
@@ -64,7 +64,7 @@ interface Group {
   actions: string[];
 }
 
-const GROUPS: Group[] = [
+export const GROUPS: Group[] = [
   {
     id: 'forward', ids: ['forward'], title: 'Forward head',
     why: 'A head held ahead of your shoulders makes the neck and upper back muscles work harder, and they tire sooner.',
