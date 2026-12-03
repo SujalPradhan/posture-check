@@ -19,7 +19,7 @@ Live: https://posture-check-602.pages.dev
 
 ## History and report
 
-History is stored in IndexedDB as one record per minute (seconds good, seconds per issue, cannot assess, away, blinks, incomplete blinks, face touches, breaks, 20-20-20 done and missed) and kept for 90 days. Calibration and settings stay in localStorage. Export as JSON or CSV, or clear everything, from the Stats view.
+History is stored in IndexedDB as one record per minute (seconds good, seconds per issue, cannot assess, away, blinks, incomplete blinks, face touches, breaks, 20-20-20 done and missed) and kept for 90 days. Calibration and settings stay in localStorage. Export as JSON or CSV, or clear everything, from Settings under Data.
 
 The Stats view shows good posture for the last hour, 4 hours, today or 7 days, a trend chart, the causes of bad posture and eye, sitting and face-touch summaries. The Report view turns the stored numbers into plain-language advice with fixed rules and templates on the device. It is general ergonomic guidance, not a medical diagnosis.
 
@@ -58,3 +58,7 @@ The core takes plain landmark frames, so it can be reused wherever MediaPipe alr
 ## Licence
 
 MIT
+
+## Views
+
+Each view is a `[data-v="name"]` section directly inside `#main` with a matching `.tab[data-view="name"]` button. To add one, add both, add the name to `VIEWS` in `src/main.ts`, and optionally register `viewHooks[name] = { render, enter }` for views that draw themselves.
