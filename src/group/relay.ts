@@ -3,8 +3,22 @@ const configured = (import.meta.env.VITE_RELAY_ORIGIN as string | undefined) || 
 
 const onLocalhost = () => typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 
+const LOCAL_RELAY = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/;
+const RELAY_KEY = 'posture-relay';
+
+/** On localhost only: a relay given as ?relay=http://localhost:PORT, remembered for the tab. */
+function localOverride(): string {
+  if (!onLocalhost()) return '';
+  try {
+    const given = new URLSearchParams(location.search).get('relay');
+    if (given && LOCAL_RELAY.test(given)) sessionStorage.setItem(RELAY_KEY, given);
+    const kept = sessionStorage.getItem(RELAY_KEY) ?? '';
+    return LOCAL_RELAY.test(kept) ? kept : '';
+  } catch { return ''; }
+}
+
 /** Relay origin from VITE_RELAY_ORIGIN, or the local dev relay on localhost. Empty when groups are off. */
-export const relayOrigin = (): string => configured || (onLocalhost() ? DEV_RELAY : '');
+export const relayOrigin = (): string => configured || (onLocalhost() ? localOverride() || DEV_RELAY : '');
 
 export const groupsAvailable = (): boolean => relayOrigin() !== '';
 
