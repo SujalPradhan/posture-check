@@ -178,6 +178,32 @@ test('a second host replaces the first, members hear about host presence', () =>
   room.close();
 });
 
+test('an explicit leave removes the member from the roster, a dropped socket does not', () => {
+  const c = clock();
+  const room = createRoom({ now: c.now });
+  const host = new Sock(), a = new Sock(), b = new Sock();
+  room.connect(host, { role: 'host' });
+  room.connect(a, { role: 'member', name: 'Ana' });
+  room.connect(b, { role: 'member', name: 'Bo' });
+  c.step();
+  a.say({ type: 'leave' });
+  assert.equal(a.closed, 1000);
+  c.step();
+  b.say(stats);
+  assert.deepEqual(host.of('roster').at(-1).members.map((m: any) => m.name), ['Bo']);
+  assert.equal(room.status.members, 1);
+  const a2 = new Sock();
+  room.connect(a2, { role: 'member', name: 'Ana' });
+  c.step();
+  b.say({ ...stats, goodPct: 50 });
+  assert.deepEqual(host.of('roster').at(-1).members.map((m: any) => m.name), ['Bo', 'Ana']);
+  const key = a2.of('welcome')[0].resume;
+  a2.close(1000);
+  const a3 = new Sock();
+  room.connect(a3, { role: 'member', resume: key });
+  assert.equal(room.status.members, 2, 'resume after a dropped socket keeps one row');
+});
+
 test('a member who leaves stays on the roster as offline and can resume', () => {
   const c = clock();
   const room = createRoom({ now: c.now });

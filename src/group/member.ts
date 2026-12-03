@@ -97,6 +97,7 @@ export async function joinGroup(rawCode: string, name: string, handlers: MemberH
     },
     leave() {
       clearTimeout(timer);
+      socket.send({ type: 'leave' });
       socket.close();
       save(code, null);
     },

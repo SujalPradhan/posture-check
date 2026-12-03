@@ -108,6 +108,17 @@ export function createRoom({ maxMembers = MAX_MEMBERS, now = () => Date.now() } 
     touchRoster();
     ws.addEventListener('message', ({ data }) => {
       if (bySocket.get(ws) !== member) return;
+      if (typeof data === 'string' && data.length <= 64 && /"type":\s*"leave"/.test(data)) {
+        const p = parse(ws, data);
+        if (p?.type === 'leave') {
+          bySocket.delete(ws);
+          members.delete(member.id);
+          member.ws = null;
+          ws.close(1000, 'Left');
+          touchRoster();
+          return;
+        }
+      }
       const t = now();
       member.tokens = Math.min(BUCKET_BURST, member.tokens + ((t - member.refill) / 1000) * BUCKET_PER_SEC);
       member.refill = t;

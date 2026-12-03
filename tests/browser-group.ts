@@ -286,6 +286,8 @@ async function main() {
       await hostTab.page.click('#group-start');
       await hostTab.page.waitForSelector('#group-host:visible');
       const code = (await hostTab.page.locator('#group-code').innerText()).trim();
+      const hostToken = JSON.parse(await hostTab.page.evaluate(() => sessionStorage.getItem('posture-group-host')!)).token as string;
+      let host2!: Tab;
       const cy = track(await open(browser, viaRelay(`&join=${code}`), 390, 844));
       await cy.page.fill('#group-name', 'Cy');
       await cy.page.click('#group-join-go');
@@ -295,6 +297,18 @@ async function main() {
       await cy.page.screenshot({ path: `${SHOTS}/member-host-offline-390x844.png` });
       await cy.page.click('#group-leave');
       await cy.page.waitForSelector('#group-bar', { state: 'hidden' });
+      host2 = track(await open(browser, viaRelay('#group'), 1280, 800));
+      await host2.page.evaluate(([c, t]) => sessionStorage.setItem('posture-group-host', JSON.stringify({ code: c, token: t, expiresAt: Date.now() + 3600000 })), [code, hostToken]);
+      await host2.page.reload();
+      await until(async () => (await board(host2.page)).length === 0, 10_000, 'roster empty after Leave');
+      const again = track(await open(browser, viaRelay(`&join=${code}`), 390, 844));
+      await again.page.fill('#group-name', 'Cy');
+      await again.page.click('#group-join-go');
+      await again.page.waitForSelector('#group-bar-state:text("Connected")');
+      await until(async () => (await board(host2.page)).length === 1, 10_000, 'one row for Cy after rejoin');
+      assert.deepEqual((await board(host2.page)).map((r) => r.name), ['Cy']);
+      await again.ctx.close();
+      await host2.ctx.close();
       await cy.page.waitForSelector('#group-home:visible');
       await cy.page.reload();
       await cy.page.waitForSelector('#group-home:visible', { state: 'attached' }).catch(() => undefined);
