@@ -15,6 +15,8 @@
     "relay:deploy": "CLOUDFLARE_ACCOUNT_ID=7e87100058e33fa6c8d90aa89fa05b01 perl -e 'alarm 300; exec @ARGV' npx --yes wrangler@4.156.0 deploy --config relay/wrangler.jsonc"
   },
   "dependencies": {
+    "@fontsource/instrument-serif": "5.2.8",
+    "@fontsource/inter": "5.2.8",
     "@mediapipe/tasks-vision": "1.1.1",
     "qrcode": "1.5.4"
   },

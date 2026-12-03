@@ -1,7 +1,7 @@
 import { figurePoints, FIGURE_H, FIGURE_W, type FigurePose } from './core/figure.ts';
 
 /** Draws the simulated posture as a side-view stick figure on a dark canvas. */
-export function drawFigure(canvas: HTMLCanvasElement, pose: FigurePose, tone: string, label: string, breath: number) {
+export function drawFigure(canvas: HTMLCanvasElement, pose: FigurePose, tone: string, _label: string, breath: number) {
   const w = canvas.clientWidth || 320;
   const h = canvas.clientHeight || 240;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -25,7 +25,7 @@ export function drawFigure(canvas: HTMLCanvasElement, pose: FigurePose, tone: st
     ctx.stroke();
     ctx.setLineDash([]);
   };
-  const furniture = '#4d5b5f';
+  const furniture = '#5b6177';
   line([{ x: 28, y: 36 }, { x: 28, y: 61 }, { x: 48, y: 61 }], furniture, 1.6);
   line([{ x: 28, y: 61 }, { x: 28, y: 73 }], furniture, 1.6);
   line([{ x: 60, y: 52 }, { x: 96, y: 52 }], furniture, 1.6);
@@ -36,17 +36,17 @@ export function drawFigure(canvas: HTMLCanvasElement, pose: FigurePose, tone: st
   line([{ x: 79.5, y: 48 }, { x: 79.5, y: 52 }], furniture, 1.6);
   if (pose.away > 0) {
     ctx.globalAlpha = Math.min(1, pose.away);
-    ctx.fillStyle = '#e0c36a';
+    ctx.fillStyle = '#f5c26b';
     ctx.beginPath();
     ctx.arc(FIGURE_W - 8, 10, 3.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#9fb0b3';
-    ctx.font = '4px system-ui, sans-serif';
+    ctx.fillStyle = '#a4a9b6';
+    ctx.font = '4px Inter, system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText('far away', FIGURE_W - 3, 19);
     ctx.globalAlpha = 1;
   }
-  line([fig.head, fig.gaze], '#7d8b8e', 0.7, [1.5, 1.5]);
+  line([fig.head, fig.gaze], '#8a8fa0', 0.7, [1.5, 1.5]);
   line([fig.hip, fig.knee, fig.foot], tone, 2.6);
   ctx.beginPath();
   ctx.moveTo(fig.hip.x, fig.hip.y);
@@ -58,7 +58,7 @@ export function drawFigure(canvas: HTMLCanvasElement, pose: FigurePose, tone: st
   line([fig.shoulder, fig.elbow, fig.hand], tone, 2.2);
   ctx.beginPath();
   ctx.arc(fig.head.x, fig.head.y, 5.5, 0, Math.PI * 2);
-  ctx.fillStyle = '#1b2224';
+  ctx.fillStyle = '#0e1016';
   ctx.fill();
   ctx.strokeStyle = tone;
   ctx.lineWidth = 2.2;
@@ -67,8 +67,4 @@ export function drawFigure(canvas: HTMLCanvasElement, pose: FigurePose, tone: st
   ctx.arc(fig.head.x + 2.6, fig.head.y - 0.8, 0.8, 0, Math.PI * 2);
   ctx.fillStyle = tone;
   ctx.fill();
-  ctx.fillStyle = '#e7ecea';
-  ctx.font = '600 4.6px system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(label, 4, 8);
 }
