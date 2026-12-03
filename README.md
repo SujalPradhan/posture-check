@@ -31,9 +31,26 @@ Advice rules (thresholds in `RULES` in `src/core/report.ts`): a report needs 20 
 
 "See a sample day" loads a simulated week (seeded generator in `src/core/sample.ts`) into a separate in-memory store. Real history is never read or written while it is shown, a "Showing sample data" bar stays on screen, and Exit restores the real view. Exports are labelled sample. "Play sample session" drives the live view for about 90 s from a scripted landmark stream through the real engine (`src/core/session.ts`), with nothing saved. `POSTURE_DEMO_SHOTS` sets where the browser test writes the demo screenshots.
 
+## Group sessions
+
+A host starts a group in one click and shows a QR code and a five character code. Members open the join link (or type the code), enter a name, and keep tracking on their own device. The host sees a live board.
+
+Shared with the group: the member's name, a status code (good, issue, away, calibrating, paused, unknown), the issue type while in the issue state, the percentage of judged seconds with good posture this session, and seconds tracked. Never leaves the device: video, images, landmarks, history, settings. The relay drops every other field. Solo use needs no relay.
+
+Code: `relay/` holds the room logic (`room.mjs`), the Cloudflare Worker with a Durable Object (`worker.mjs`, `wrangler.jsonc`) and a Node twin for local use (`local.mjs`). `src/group/` is the browser client (create, host connection, member connection, join link, QR, percentage helper).
+
+Run locally: `npm run relay:local` starts the relay on port 8788. The app falls back to it on localhost and 127.0.0.1 when `VITE_RELAY_ORIGIN` is not set. `npm run relay:dev` runs the Worker under wrangler instead.
+
+Deploy:
+
+1. `npm run relay:deploy` publishes the Worker `posture-check-relay` and prints its URL.
+2. Make sure the app's origin is in `ALLOWED_ORIGINS` in `relay/wrangler.jsonc` (production page plus localhost dev origins), then deploy again if you changed it.
+3. Build the app with `VITE_RELAY_ORIGIN=https://<worker-url> npm run build`, then publish the site as usual. Without the variable, groups are off outside localhost.
+
 ## Layout
 
 - `src/core/` pure logic with no DOM access: features, calibration, judge, blink detector, timers, face touch, spot-check schedule, engine, per-minute records (`minutes`), range stats (`insights`), advice rules (`report`), export, history store
+- `relay/` group relay, `src/group/` group client
 - `src/db.ts` IndexedDB backend, `src/vision.ts`, `src/ticker.ts`, `src/main.ts`, `src/ui.ts`, `src/stats-ui.ts` camera, models and UI
 
 The core takes plain landmark frames, so it can be reused wherever MediaPipe already runs.
