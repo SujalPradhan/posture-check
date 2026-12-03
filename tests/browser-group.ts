@@ -5,6 +5,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import assert from 'node:assert/strict';
 import type { Frame } from '../src/core/types.ts';
 import { frame, jitter, rng, upright, type FrameOpts, type Person } from './fixtures.ts';
+import WebSocket from 'ws';
 import { startRelay } from '../relay/local.mjs';
 
 const DIST = join(import.meta.dirname, '..', 'dist');
@@ -279,6 +280,54 @@ async function main() {
 
       for (const t of tabs.splice(0)) await t.ctx.close();
     }
+
+    await step('member sees Host offline, and Leave drops the membership for good', async () => {
+      const hostTab = track(await open(browser, viaRelay('#group'), 1280, 800));
+      await hostTab.page.click('#group-start');
+      await hostTab.page.waitForSelector('#group-host:visible');
+      const code = (await hostTab.page.locator('#group-code').innerText()).trim();
+      const cy = track(await open(browser, viaRelay(`&join=${code}`), 390, 844));
+      await cy.page.fill('#group-name', 'Cy');
+      await cy.page.click('#group-join-go');
+      await cy.page.waitForSelector('#group-bar-state:text("Connected")');
+      await hostTab.ctx.close();
+      await cy.page.waitForSelector('#group-bar-state:text("Host offline")', { timeout: 15_000 });
+      await cy.page.screenshot({ path: `${SHOTS}/member-host-offline-390x844.png` });
+      await cy.page.click('#group-leave');
+      await cy.page.waitForSelector('#group-bar', { state: 'hidden' });
+      await cy.page.waitForSelector('#group-home:visible');
+      await cy.page.reload();
+      await cy.page.waitForSelector('#group-home:visible', { state: 'attached' }).catch(() => undefined);
+      assert.equal(await cy.page.locator('#group-bar').isVisible(), false, 'a reload does not rejoin after Leave');
+      const sockets = cy.sockets.length;
+      await cy.page.waitForTimeout(1500);
+      assert.equal(cy.sockets.length, sockets, 'no reconnect after Leave');
+      await cy.ctx.close();
+    });
+
+    await step('a full group says so on the join card', async () => {
+      const made = await fetch(`${relayBase}/rooms`, { method: 'POST', headers: { Origin: 'http://127.0.0.1' } }).then((r) => r.json()) as { code: string };
+      const socks: WebSocket[] = [];
+      let welcomed = 0;
+      for (let i = 0; i < 200; i++) {
+        const ws = new WebSocket(`ws://127.0.0.1:${relay.port}/rooms/${made.code}/stream?role=member&name=m${i}`, { headers: { Origin: 'http://127.0.0.1' } });
+        ws.on('message', (d) => { if (String(d).includes('"welcome"')) welcomed++; });
+        ws.on('error', () => undefined);
+        socks.push(ws);
+      }
+      try {
+        await until(async () => welcomed === 200, 20_000, '200 members joined');
+        const late = track(await open(browser, viaRelay(`&join=${made.code}`), 390, 844));
+        await late.page.waitForFunction(() => /full/.test(document.getElementById('group-join-msg')!.textContent!), null, { timeout: 15_000 });
+        await late.page.fill('#group-name', 'Late');
+        await late.page.click('#group-join-go');
+        await late.page.waitForFunction(() => /full/.test(document.getElementById('group-bar-state')?.textContent ?? '') || /full/.test(document.getElementById('group-home-msg')?.textContent ?? '') || /full/.test(document.getElementById('group-join-msg')?.textContent ?? ''), null, { timeout: 15_000 });
+        await late.page.screenshot({ path: `${SHOTS}/group-full-390x844.png` });
+        await late.ctx.close();
+      } finally {
+        for (const ws of socks) ws.terminate();
+      }
+    });
 
     await step('solo page makes no relay requests, even with the relay running', async () => {
       const solo = track(await open(browser, viaRelay(), 1280, 800));
