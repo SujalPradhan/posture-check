@@ -39,6 +39,8 @@ Shared with the group: the member's name, a status code (good, issue, away, cali
 
 Code: `relay/` holds the room logic (`room.mjs`), the Cloudflare Worker with a Durable Object (`worker.mjs`, `wrangler.jsonc`) and a Node twin for local use (`local.mjs`). `src/group/` is the browser client (create, host connection, member connection, join link, QR, percentage helper).
 
+UI: the Group tab. A host taps Start a group and gets a QR code, the code, the join link, a full screen mode and a live board (people out of line first). Members open the link or type the code, give a name, and a bar shows the group while they track as normal. The host group and the member's membership are kept in the tab's sessionStorage so a reload reconnects. `npm run test:group` runs a local relay and several browsers end to end. On localhost, `?relay=http://localhost:PORT` points the app at another relay port.
+
 Run locally: `npm run relay:local` starts the relay on port 8788. The app falls back to it on localhost and 127.0.0.1 when `VITE_RELAY_ORIGIN` is not set. `npm run relay:dev` runs the Worker under wrangler instead.
 
 Deploy:

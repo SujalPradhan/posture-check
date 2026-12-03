@@ -25,6 +25,12 @@
       <button id="banner-close" class="btn small ghost" aria-label="Dismiss">Dismiss</button>
     </div>
 
+    <div id="group-bar" class="sample-bar group-bar no-print" role="status" hidden>
+      <span class="group-bar-text"><strong id="group-bar-main"></strong> <span id="group-bar-name"></span></span>
+      <span class="group-bar-state" id="group-bar-state"></span>
+      <button id="group-leave" class="btn small">Leave</button>
+    </div>
+
     <header class="top no-print">
       <div class="top-in">
         <div class="brand">
@@ -338,11 +344,70 @@
     </section>
 
     <section class="view" id="view-group" data-v="group" hidden>
-      <section class="card coming" aria-label="Group">
+      <section class="card coming" id="group-off" aria-label="Group" hidden>
         <p class="eyebrow">Group</p>
-        <h2 class="display sm">Coming <em>next</em></h2>
-        <p class="lede">Sit well together. Group sessions are on the way.</p>
+        <h2 class="display sm">Sit well <em>together</em></h2>
+        <p class="lede">Group sessions are not available on this site yet.</p>
       </section>
+
+      <section class="card group-home" id="group-home" aria-labelledby="group-home-title" hidden>
+        <p class="eyebrow">Group</p>
+        <h2 class="display sm" id="group-home-title">Sit well <em>together</em></h2>
+        <p class="lede">Run a group with a QR code and see how everyone is sitting, or join one with a code.</p>
+        <div class="row actions"><button id="group-start" class="btn primary big"><span class="ic" data-ic="group"></span><span id="group-start-text">Start a group</span></button></div>
+        <form class="group-code-form" id="group-code-form" autocomplete="off">
+          <label for="group-code-input">Have a code?</label>
+          <div class="row"><input type="text" id="group-code-input" maxlength="9" placeholder="ABCDE" autocapitalize="characters" spellcheck="false" aria-describedby="group-home-msg" /><button class="btn" id="group-code-go" type="submit">Continue</button></div>
+        </form>
+        <p class="guide-msg" id="group-home-msg" role="alert" hidden></p>
+      </section>
+
+      <section class="card group-join" id="group-join" aria-labelledby="group-join-title" hidden>
+        <p class="eyebrow">Group</p>
+        <h2 class="display sm" id="group-join-title">Join group <em id="group-join-code"></em></h2>
+        <form id="group-join-form" autocomplete="off">
+          <label class="group-field" for="group-name">Your name<input type="text" id="group-name" maxlength="24" placeholder="Your name" required autocomplete="off" aria-describedby="group-join-msg" /></label>
+          <p class="fine">Only your name, your posture status and % good are shared. Your video never leaves this device.</p>
+          <p class="guide-msg" id="group-join-msg" role="alert" hidden></p>
+          <p class="note" id="group-join-note" hidden></p>
+          <div class="row actions"><button id="group-join-go" class="btn primary big" type="submit" disabled>Join</button><button id="group-join-cancel" class="btn ghost" type="button">Cancel</button></div>
+        </form>
+      </section>
+
+      <section class="card" id="group-member" aria-label="Your group" hidden>
+        <p class="eyebrow">Your group</p>
+        <h2 class="display sm" id="group-member-title">You are <em>in</em></h2>
+        <p class="lede" id="group-member-text"></p>
+        <div class="row actions"><button id="group-open-live" class="btn primary">Open Live</button></div>
+      </section>
+
+      <div class="group-host" id="group-host" hidden>
+        <div class="group-stage" id="group-stage">
+          <section class="card group-share" aria-label="Join this group">
+            <p class="eyebrow">Join with your phone</p>
+            <div class="group-qr" id="group-qr" role="img" aria-label="QR code to join the group"></div>
+            <p class="group-code" id="group-code" aria-label="Group code"></p>
+            <div class="group-link"><span id="group-link"></span><button id="group-copy" class="btn small">Copy</button></div>
+            <div class="row actions">
+              <button id="group-full" class="btn"><span id="group-full-text">Show full screen</span></button>
+              <button id="group-end" class="btn danger">End group</button>
+            </div>
+            <div class="group-confirm" id="group-confirm" role="alertdialog" aria-labelledby="group-confirm-text" hidden>
+              <p id="group-confirm-text"><strong>End the group for everyone?</strong></p>
+              <div class="row"><button id="group-end-yes" class="btn small danger">End group</button><button id="group-end-no" class="btn small ghost">Keep it</button></div>
+            </div>
+            <p class="fine" id="group-conn" role="status"></p>
+          </section>
+          <section class="card group-board" aria-label="Live group board">
+            <div class="board-head">
+              <h2 class="eyebrow">Live board</h2>
+              <p class="board-sum" id="board-sum" role="status"></p>
+            </div>
+            <ul class="board" id="board"></ul>
+            <p class="note" id="board-empty">Waiting for members. Share the code or the QR code.</p>
+          </section>
+        </div>
+      </div>
     </section>
 
     <footer class="foot no-print">

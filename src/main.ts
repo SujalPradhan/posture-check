@@ -21,6 +21,7 @@ import { SAMPLE_PERSON } from './core/sample.ts';
 import { guideAt, SampleSession, scriptedPose, SESSION_MS, STEP_MS } from './core/session.ts';
 import { SessionStats } from './core/session-stats.ts';
 import { renderProfile } from './profile-ui.ts';
+import { initGroup } from './group-ui.ts';
 import { drawFigure } from './figure.ts';
 import { toCsv, toJson } from './core/export.ts';
 import { createStore } from './db.ts';
@@ -793,6 +794,12 @@ async function initStore() {
   renderData(true);
 }
 const storeInit = initStore();
+viewHooks.group = initGroup({
+  goLive: () => setView('live'),
+  goGroup: () => setView('group'),
+  current: () => (wanted || injecting) && lastSnap ? { kind: lastSnap.status.kind, check: lastSnap.status.check } : { kind: 'idle' },
+  defaultName: () => profileName,
+});
 if (isView(location.hash.slice(1))) setView(location.hash.slice(1) as View);
 
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
