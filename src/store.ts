@@ -7,6 +7,9 @@ const SETTINGS = 'pc.settings.v1';
 const BASELINE = 'pc.baseline.v1';
 const HISTORY = 'pc.history.v1';
 const NAME = 'pc.name.v1';
+const GUIDE = 'pc.guide.v1';
+
+export type GuidePhase = 'new' | 'finish' | 'done';
 
 function read<T>(key: string): T | null {
   try {
@@ -40,6 +43,12 @@ export const loadName = (): string => {
 };
 export const saveName = (n: string) => write(NAME, n.trim().slice(0, 40));
 
+export const loadGuide = (): GuidePhase | null => {
+  const v = read<unknown>(GUIDE);
+  return v === 'new' || v === 'finish' || v === 'done' ? v : null;
+};
+export const saveGuide = (p: GuidePhase) => write(GUIDE, p);
+
 export const loadLegacyHistory = (): Record<string, DayRecord> | null => read<Record<string, DayRecord>>(HISTORY);
 
 export function dropLegacyHistory() {
@@ -52,7 +61,7 @@ export function dropLegacyHistory() {
 
 export function clearAll() {
   try {
-    for (const k of [SETTINGS, BASELINE, HISTORY, NAME, 'pc.autostart']) localStorage.removeItem(k);
+    for (const k of [SETTINGS, BASELINE, HISTORY, NAME, GUIDE, 'pc.autostart']) localStorage.removeItem(k);
   } catch {
     /* storage unavailable */
   }

@@ -1,5 +1,12 @@
 import { gateNudge, initialQuiet } from './core/quiet.ts';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/instrument-serif/latin-400.css';
+import '@fontsource/instrument-serif/latin-400-italic.css';
 import './style.css';
+import { hydrateIcons } from './icons.ts';
 import { Engine, type Snapshot } from './core/engine.ts';
 import type { Frame } from './core/types.ts';
 import { defaultSettings, type Settings } from './core/settings.ts';
@@ -23,10 +30,10 @@ import { Ticker } from './ticker.ts';
 import { alertUser, askNotificationPermission } from './notify.ts';
 import { Pip, pipSupported } from './pip.ts';
 import { drawOverlay } from './overlay.ts';
-import { clearAll, dropLegacyHistory, loadBaseline, loadLegacyHistory, loadName, loadSettings, saveBaseline, saveName, saveSettings } from './store.ts';
+import { clearAll, dropLegacyHistory, loadBaseline, loadGuide, loadLegacyHistory, loadName, loadSettings, saveBaseline, saveGuide, saveName, saveSettings, type GuidePhase } from './store.ts';
 import { buildRangeBar, renderCauses, renderDaily, renderReport, renderScore, renderSummaries, renderTrend, syncRangeBar } from './stats-ui.ts';
 import {
-  buildChecks, mmss, renderCalibrationBar, renderCamera, renderChecks, renderEyes, renderGuide, renderHero,
+  announce, buildChecks, mmss, renderCalibrationBar, renderCamera, renderChecks, renderEyes, renderGuide, renderHero, renderStatusPills,
   renderSessionStrip, renderTimeline, renderTimers, setTimelineMode, syncSettingsForm, type CamState,
 } from './ui.ts';
 
@@ -39,7 +46,12 @@ const engine = new Engine(settings, loadBaseline());
 const tracker = new Tracker();
 const pip = new Pip();
 const { backend, store } = createStore();
-type View = 'live' | 'stats' | 'report' | 'profile';
+/** A view is a [data-v] section directly inside #main plus a tab with the same data-view. Add the name here to register one. */
+const VIEWS = ['live', 'stats', 'report', 'profile', 'group'] as const;
+type View = (typeof VIEWS)[number];
+const isView = (v: string): v is View => (VIEWS as readonly string[]).includes(v);
+/** Optional per-view hooks for views that draw themselves. render runs on data refreshes while the view is open, enter when it opens. */
+const viewHooks: Partial<Record<View, { render?: () => void; enter?: () => void }>> = {};
 let view: View = 'live';
 let range: RangeId = 'today';
 let profileName = loadName();
@@ -71,8 +83,13 @@ let lastSnap: Snapshot | null = null;
 let spot: SpotState = initialSpot();
 let bannerTimer = 0;
 new ResizeObserver(() => {
-  document.documentElement.style.scrollPaddingTop = `${$('bars').offsetHeight}px`;
+  const h = $('bars').offsetHeight;
+  document.documentElement.style.scrollPaddingTop = `${h}px`;
+  document.documentElement.style.setProperty('--bars-h', `${h}px`);
 }).observe($('bars'));
+let guidePhase: GuidePhase = loadGuide() ?? (engine.baseline ? 'done' : 'new');
+let guideForce = false;
+let sheetReturn: HTMLElement | null = null;
 const stamps: number[] = [];
 
 const ticker = new Ticker(() => void tick());
@@ -85,6 +102,11 @@ function applySettings(next: Settings) {
   syncSettingsForm(settings);
   if (wanted) ticker.start(interval());
   render();
+}
+
+function setGuide(p: GuidePhase) {
+  guidePhase = p;
+  saveGuide(p);
 }
 
 function showBanner(text: string) {
@@ -113,7 +135,10 @@ function handleSnapshot(snap: Snapshot, scripted = false, at = 0) {
       showBanner(e.message);
       if (scripted) sessionStats?.note(e.message);
       alertUser(e.message, settings);
-    } else if (e.type === 'calibrated' && !scripted) saveBaseline(e.baseline);
+    } else if (e.type === 'calibrated' && !scripted) {
+      saveBaseline(e.baseline);
+      if (guidePhase === 'new') setGuide('finish');
+    }
   }
   if (scripted) {
     sessionStats?.add(at, snap.acct, snap.timers.twentyPhase === 'looking');
@@ -271,13 +296,14 @@ function heroFor(): { kind: string; text: string; sub: string } {
   if (camState === 'loading') return { kind: 'idle', text: 'Loading models', sub: 'This runs on your device and takes a few seconds.' };
   const s = lastSnap;
   if (!s || (camState === 'off' && !injecting && !session)) {
-    return { kind: 'idle', text: 'Camera is off', sub: engine.baseline ? 'Start the camera to resume.' : 'Start the camera, then sit upright and calibrate for 10 seconds.' };
+    if (camState === 'sleeping') return { kind: 'idle', text: 'Resting between checks', sub: `The camera is off until the next spot check in ${mmss(Math.max(0, (spot.nextAt ?? 0) - performance.now()))}.` };
+    return { kind: 'idle', text: 'Camera is off', sub: engine.baseline ? 'Start the camera to resume.' : 'Start the camera, then sit how you normally sit and calibrate for 10 seconds.' };
   }
   const c = s.calibration;
   if (s.status.kind === 'calibrate') {
-    if (c.state === 'running') return { kind: 'calibrate', text: 'Calibrating', sub: 'Sit upright, look at the screen and hold still.' };
+    if (c.state === 'running') return { kind: 'calibrate', text: 'Calibrating', sub: 'Keep looking at the screen you use most and hold still.' };
     if (c.state === 'failed') return { kind: 'calibrate', text: 'Calibrate to start', sub: `Only ${c.valid} clear samples. Make sure your face and shoulders are in view, then try again.` };
-    return { kind: 'calibrate', text: 'Calibrate to start', sub: 'Sit upright, look at the screen, then press Calibrate.' };
+    return { kind: 'calibrate', text: 'Calibrate to start', sub: 'Sit how you normally sit, look at the screen you use most, then press Calibrate.' };
   }
   if (s.status.kind === 'good') {
     const t = s.timers;
@@ -292,8 +318,8 @@ function heroFor(): { kind: string; text: string; sub: string } {
     const dir = Math.sign(s.checks.find((c) => c.id === id)?.value ?? 0);
     return { kind: 'issue', text: s.status.text, sub: id ? ISSUE_FIX[id](dir) : 'Adjust your position.' };
   }
-  if (s.status.kind === 'away') return { kind: 'unknown', text: 'Face not visible', sub: 'Step back into view. Two minutes away counts as a break.' };
-  return { kind: 'unknown', text: 'Cannot assess posture', sub: 'Too few landmarks are visible. Check lighting and framing.' };
+  if (s.status.kind === 'away') return { kind: 'unknown', text: 'Away', sub: 'Your face is not in view. Step back in and tracking carries on. Two minutes away counts as a break.' };
+  return { kind: 'unknown', text: 'Cannot assess posture', sub: 'Too few landmarks are visible. Check lighting and make sure your shoulders are in frame.' };
 }
 
 function renderToday(all: MinuteRec[], now: number) {
@@ -312,6 +338,11 @@ function renderData(force = false) {
   if (!session) renderTimeline(selectRange(all, 'today', now), startOfDay(now));
   renderToday(all, now);
   if (view === 'live') return;
+  const hook = viewHooks[view];
+  if (hook) {
+    hook.render?.();
+    return;
+  }
   if (view === 'profile') {
     const sample = sampleMode.active;
     renderProfile(buildProfile(all, now), sample
@@ -334,16 +365,25 @@ function renderData(force = false) {
 }
 
 function setView(v: View) {
+  const changed = v !== view;
   view = v;
   $('main').dataset.view = v;
   document.body.dataset.view = v;
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.tab')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
-  $('range-bar').hidden = v === 'live' || v === 'profile';
+  for (const sec of document.querySelectorAll<HTMLElement>('#main > [data-v]')) sec.hidden = sec.dataset.v !== v;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.tab')) {
+    const on = b.dataset.view === v;
+    b.setAttribute('aria-pressed', String(on));
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  $('view-bar').hidden = v !== 'stats' && v !== 'report';
   try {
     history.replaceState(null, '', v === 'live' ? location.pathname + location.search : `#${v}`);
   } catch {
     /* history unavailable */
   }
+  if (changed) window.scrollTo({ top: 0, behavior: 'instant' });
+  viewHooks[v]?.enter?.();
   renderData(true);
 }
 
@@ -367,12 +407,35 @@ function showResumed() {
   box.hidden = false;
 }
 
+function guideStepNow(): 1 | 2 | 3 | 4 {
+  if (engine.baseline) return 4;
+  if (!(camState === 'on' || camState === 'sleeping' || injecting)) return 1;
+  return lastSnap?.calibration.state === 'running' ? 3 : 2;
+}
+
+function guideMessage(step: number): string {
+  if (step === 1 && camState === 'denied') return 'The camera is blocked. Allow camera access for this page in your browser settings, then try again.';
+  if (step === 1 && camState === 'error') return camMessage;
+  const c = lastSnap?.calibration;
+  if (step === 2 && c?.state === 'failed') return `Only ${c.valid} clear samples. Make sure your face and shoulders are in view, then try again.`;
+  return '';
+}
+
 function render() {
   const h = heroFor();
   renderHero(h.kind, h.text, h.sub);
-  renderCalibrationBar(lastSnap?.calibration.state === 'running' ? lastSnap.calibration.progress : null);
-  renderGuide({ show: !engine.baseline && !session, cameraOn: camState === 'on' || camState === 'sleeping', calibrating: camState === 'on' && !engine.baseline });
-  $('demo-row').hidden = !!document.getElementById('guide') && !$('guide').hidden && view === 'live';
+  const calib = lastSnap?.calibration.state === 'running' ? lastSnap.calibration.progress : null;
+  renderCalibrationBar(calib);
+  renderStatusPills(h.kind, h.kind === 'calibrate' && calib !== null ? `Calibrating ${Math.round(calib * 100)}%` : h.text);
+  announce(`${h.text}. ${h.sub}`);
+  const step = guideStepNow();
+  const guideOn = !session && (guideForce || guidePhase !== 'done');
+  const notifySupported = 'Notification' in window;
+  renderGuide({
+    show: guideOn, step, cam: camState, message: guideMessage(step), notifications: settings.notifications,
+    notifyBlocked: notifySupported && Notification.permission === 'denied' && !settings.notifications, notifySupported,
+  });
+  $('guide-done').textContent = guidePhase === 'done' ? 'Close' : 'Start tracking';
   $('btn-sample').hidden = sampleMode.active;
   $('btn-play-session').textContent = session ? 'Stop sample session' : 'Play sample session';
   $('sample-bar').hidden = !sampleMode.active;
@@ -383,6 +446,7 @@ function render() {
   $('today-label').textContent = sessionNow ? 'Good posture so far' : 'Good posture today';
   $('fix-label').textContent = sessionNow ? 'Top fix so far' : 'Top fix today';
   $('today-pct').textContent = pct === null ? '-' : `${pct}%`;
+  ($('today-bar') as HTMLElement).style.width = `${pct ?? 0}%`;
   $('today-fix').textContent = sessionNow ? (topCause ? ISSUE_FIX[topCause](1) : 'Nothing so far.') : todayInfo.fix;
   renderSessionPanel();
   ($('btn-calibrate') as HTMLButtonElement).disabled = !(camState === 'on' || injecting);
@@ -390,6 +454,10 @@ function render() {
   const rate = stamps.length > 1 ? Math.round(((stamps.length - 1) * 1000) / (stamps[stamps.length - 1] - stamps[0])) : 0;
   const info = camState === 'on' ? `${tracker.delegate || 'CPU'}, ${rate} fps` : camState === 'sleeping' ? `Next check in ${mmss(Math.max(0, (spot.nextAt ?? 0) - performance.now()))}` : camState === 'off' ? 'Off' : camState;
   renderCamera(camState, injecting && camState === 'off' ? 'Test input' : info);
+  for (const id of ['btn-pip', 'set-pip']) {
+    const b = document.getElementById(id);
+    if (b) b.textContent = pip.open ? (id === 'btn-pip' ? 'Close mini window' : 'Close') : id === 'btn-pip' ? 'Mini window' : 'Open';
+  }
   if (lastSnap) {
     renderChecks(lastSnap.checks);
     renderEyes(lastSnap, settings.mode === 'spot');
@@ -399,7 +467,7 @@ function render() {
   renderData();
   if (document.hidden) document.title = `${h.text} - Posture check`;
   else document.title = 'Posture check';
-  pip.update(h.text, lastSnap ? `Sitting ${Math.floor(lastSnap.timers.sittingMs / 60000)} min` : h.sub, h.kind === 'good' ? '#3b8a66' : h.kind === 'issue' ? '#b8523a' : '#1f2a2e');
+  pip.update(h.text, lastSnap ? `Sitting ${Math.floor(lastSnap.timers.sittingMs / 60000)} min` : h.sub, h.kind);
 }
 
 function renderSessionPanel() {
@@ -508,6 +576,40 @@ function exitSample() {
   render();
 }
 
+function openSettings() {
+  const sheet = $('settings-sheet');
+  if (sheet.dataset.open === 'true') return;
+  sheetReturn = document.activeElement as HTMLElement | null;
+  sheet.dataset.open = 'true';
+  $('sheet-scrim').dataset.open = 'true';
+  $('btn-settings').setAttribute('aria-expanded', 'true');
+  document.documentElement.classList.add('sheet-open');
+  for (const id of ['bars', 'main']) ($(id) as HTMLElement).inert = true;
+  $('sheet-body').scrollTop = 0;
+  $('settings-close').focus({ preventScroll: true });
+}
+
+function closeSettings() {
+  const sheet = $('settings-sheet');
+  if (sheet.dataset.open !== 'true') return;
+  sheet.dataset.open = 'false';
+  $('sheet-scrim').dataset.open = 'false';
+  $('btn-settings').setAttribute('aria-expanded', 'false');
+  document.documentElement.classList.remove('sheet-open');
+  for (const id of ['bars', 'main']) ($(id) as HTMLElement).inert = false;
+  (sheetReturn ?? $('btn-settings')).focus({ preventScroll: true });
+  sheetReturn = null;
+}
+
+function bindSheet() {
+  $('btn-settings').addEventListener('click', openSettings);
+  $('settings-close').addEventListener('click', closeSettings);
+  $('sheet-scrim').addEventListener('click', closeSettings);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeSettings();
+  });
+}
+
 function bind() {
   buildChecks(settings, (key, on) => {
     if (key in settings.checks) applySettings({ ...settings, checks: { ...settings.checks, [key]: on } });
@@ -515,7 +617,35 @@ function bind() {
     if (key === 'touch' && on && wanted) void tracker.load(true);
   });
   syncSettingsForm(settings);
+  hydrateIcons();
   $('btn-camera').addEventListener('click', () => (wanted ? stop() : void start()));
+  $('guide-start').addEventListener('click', () => void start());
+  $('guide-ready').addEventListener('click', () => {
+    engine.requestCalibration();
+    $('banner').hidden = true;
+    render();
+  });
+  const closeGuide = () => {
+    guideForce = false;
+    setGuide('done');
+    render();
+  };
+  $('guide-done').addEventListener('click', closeGuide);
+  $('guide-close').addEventListener('click', closeGuide);
+  $('btn-help').addEventListener('click', () => {
+    guideForce = true;
+    setView('live');
+    render();
+    $('guide').scrollIntoView({ block: 'start' });
+  });
+  $('head-status').addEventListener('click', () => setView('live'));
+  $('fr-stats').addEventListener('click', () => setView('stats'));
+  $('fr-profile').addEventListener('click', () => setView('profile'));
+  $('fr-enable-notify').addEventListener('click', async () => {
+    const ok = await askNotificationPermission();
+    applySettings({ ...settings, notifications: ok });
+  });
+  bindSheet();
   for (const id of ['btn-sample', 'guide-sample', 'stats-sample', 'report-sample', 'profile-sample']) $(id).addEventListener('click', () => void enterSample());
   for (const id of ['btn-play-session', 'guide-play']) $(id).addEventListener('click', () => (session ? stopSession(false) : playSession()));
   $('end-sample').addEventListener('click', () => void enterSample());
@@ -543,22 +673,30 @@ function bind() {
     $('banner').hidden = true;
   });
   $('banner-close').addEventListener('click', () => ($('banner').hidden = true));
-  $('opt-overlay').addEventListener('change', (e) => {
-    applySettings({ ...settings, overlay: (e.target as HTMLInputElement).checked });
-    if (!settings.overlay) drawOverlay(overlay, null);
-  });
+  for (const box of document.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
+    box.addEventListener('change', () => {
+      applySettings({ ...settings, [box.dataset.setting!]: box.checked });
+      if (!settings.overlay) drawOverlay(overlay, null);
+    });
+  }
+  for (const group of document.querySelectorAll<HTMLElement>('.seg-set')) {
+    group.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b || !group.contains(b)) return;
+      const key = group.dataset.setting!;
+      if (key === 'mode') {
+        const mode = b.dataset.value === 'spot' ? 'spot' : 'continuous';
+        if (mode === settings.mode) return;
+        const was = wanted;
+        if (was) stop(false);
+        applySettings({ ...settings, mode });
+        if (was) void start();
+      } else applySettings({ ...settings, [key]: Number(b.dataset.value) });
+    });
+  }
   $('set-sens').addEventListener('input', (e) => applySettings({ ...settings, sensitivity: Number((e.target as HTMLInputElement).value) }));
-  $('set-mode').addEventListener('change', (e) => {
-    const mode = (e.target as HTMLSelectElement).value === 'spot' ? 'spot' : 'continuous';
-    const was = wanted;
-    if (was) stop(false);
-    applySettings({ ...settings, mode });
-    if (was) void start();
-  });
   $('set-spot').addEventListener('change', (e) => applySettings({ ...settings, spotEveryMin: Number((e.target as HTMLInputElement).value) || 15 }));
-  $('set-fps').addEventListener('change', (e) => applySettings({ ...settings, fps: Number((e.target as HTMLSelectElement).value) }));
   $('set-break').addEventListener('change', (e) => applySettings({ ...settings, breakEveryMin: Number((e.target as HTMLInputElement).value) || 45 }));
-  $('set-sounds').addEventListener('change', (e) => applySettings({ ...settings, sounds: (e.target as HTMLInputElement).checked }));
   $('set-notify').addEventListener('change', async (e) => {
     const box = e.target as HTMLInputElement;
     const on = box.checked ? await askNotificationPermission() : false;
@@ -584,6 +722,10 @@ function bind() {
     location.reload();
   });
   for (const t of document.querySelectorAll<HTMLButtonElement>('.tab')) t.addEventListener('click', () => setView(t.dataset.view as View));
+  $('btn-open-data').addEventListener('click', () => {
+    openSettings();
+    $('group-data').scrollIntoView({ block: 'start' });
+  });
   buildRangeBar(range, setRange);
   $('profile-name').addEventListener('input', (e) => {
     profileName = (e.target as HTMLInputElement).value;
@@ -610,9 +752,9 @@ function bind() {
   });
   $('btn-print-report').addEventListener('click', () => window.print());
   if (pipSupported()) {
-    const b = $('btn-pip');
-    b.hidden = false;
-    b.addEventListener('click', () => void pip.toggle().then(render));
+    $('btn-pip').hidden = false;
+    $('field-pip').hidden = false;
+    for (const id of ['btn-pip', 'set-pip']) $(id).addEventListener('click', () => void pip.toggle().then(render));
   }
   document.addEventListener('visibilitychange', () => {
     if (wanted) ticker.start(interval());
@@ -651,7 +793,7 @@ async function initStore() {
   renderData(true);
 }
 const storeInit = initStore();
-if (['#stats', '#report', '#profile'].includes(location.hash)) setView(location.hash.slice(1) as View);
+if (isView(location.hash.slice(1))) setView(location.hash.slice(1) as View);
 
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   (window as unknown as Record<string, unknown>).__pc = {
@@ -671,6 +813,7 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
     bounds: (r: RangeId) => rangeBounds(r, Date.now()),
     setView,
     setRange,
+    guide: () => ({ phase: guidePhase, step: guideStepNow() }),
     shown: () => shown().all(),
     sessionMs: () => SESSION_MS,
   };

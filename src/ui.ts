@@ -44,13 +44,20 @@ export function buildChecks(settings: Settings, onToggle: (key: string, on: bool
   toggles.innerHTML = '';
   const add = (key: string, label: string, on: boolean) => {
     const l = document.createElement('label');
-    l.className = 'switch';
+    l.className = 'srow compact';
+    const t = document.createElement('span');
+    t.className = 'srow-text';
+    const n = document.createElement('span');
+    n.className = 'srow-title';
+    n.textContent = label;
+    t.append(n);
     const i = document.createElement('input');
     i.type = 'checkbox';
+    i.className = 'toggle';
     i.checked = on;
     i.dataset.key = key;
     i.addEventListener('change', () => onToggle(key, i.checked));
-    l.append(i, document.createTextNode(` ${label}`));
+    l.append(t, i);
     toggles.append(l);
   };
   for (const id of CHECK_IDS) add(id, CHECKS[id].label, settings.checks[id]);
@@ -71,16 +78,41 @@ export function renderChecks(views: CheckView[]) {
   }
 }
 
+const setText = (el: HTMLElement, v: string) => {
+  if (el.textContent !== v) el.textContent = v;
+};
+
 export function renderHero(kind: string, text: string, sub: string) {
   $('hero').dataset.kind = kind;
-  $('hero-text').textContent = text;
-  $('hero-sub').textContent = sub;
+  setText($('hero-text'), text);
+  setText($('hero-sub'), sub);
 }
 
+/** Mirrors the status into the camera pill, the header chip and the screen reader live region. */
+export function renderStatusPills(kind: string, label: string) {
+  $('cam-pill').dataset.kind = kind;
+  setText($('cam-pill-text'), label);
+  $('head-status').dataset.kind = kind;
+  setText($('head-status-text'), label);
+}
+
+export function announce(text: string) {
+  setText($('status-live'), text);
+}
+
+const RING = 276.46;
 export function renderCalibrationBar(progress: number | null) {
   const bar = $('calib-progress');
   bar.hidden = progress === null;
-  if (progress !== null) (bar.firstElementChild as HTMLElement).style.width = `${Math.round(progress * 100)}%`;
+  const pct = progress === null ? 0 : Math.round(progress * 100);
+  if (progress !== null) {
+    (bar.firstElementChild as HTMLElement).style.width = `${pct}%`;
+    bar.setAttribute('aria-valuenow', String(pct));
+  }
+  const ring = $('guide-ring');
+  ring.setAttribute('aria-valuenow', String(pct));
+  ($('guide-ring-fg') as unknown as SVGElement).style.strokeDashoffset = String(RING * (1 - (progress ?? 0)));
+  setText($('guide-ring-text'), `${Math.max(0, Math.ceil((1 - (progress ?? 0)) * 10))} s`);
 }
 
 export function renderEyes(s: Snapshot, spot: boolean) {
@@ -167,34 +199,76 @@ export function setTimelineMode(session: boolean, totalMs: number) {
   $('timeline-axis').replaceChildren(...ticks.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
 }
 
+export const quietCopy = (min: number) => `At most one nudge every ${min} min`;
+
 export function syncSettingsForm(s: Settings) {
   ($('set-sens') as HTMLInputElement).value = String(s.sensitivity);
   $('out-sens').textContent = s.sensitivity < 0.85 ? 'Relaxed' : s.sensitivity > 1.15 ? 'Strict' : 'Balanced';
-  ($('set-mode') as HTMLSelectElement).value = s.mode;
   ($('set-spot') as HTMLInputElement).value = String(s.spotEveryMin);
   $('field-spot').hidden = s.mode !== 'spot';
-  ($('set-fps') as HTMLSelectElement).value = String(s.fps);
   ($('set-break') as HTMLInputElement).value = String(s.breakEveryMin);
   ($('set-notify') as HTMLInputElement).checked = s.notifications;
-  ($('set-sounds') as HTMLInputElement).checked = s.sounds;
-  ($('opt-overlay') as HTMLInputElement).checked = s.overlay;
+  for (const i of document.querySelectorAll<HTMLInputElement>('input[data-setting]')) i.checked = Boolean(s[i.dataset.setting as keyof Settings]);
+  for (const g of document.querySelectorAll<HTMLElement>('.seg-set')) {
+    const v = String(s[g.dataset.setting as keyof Settings]);
+    for (const b of g.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.value === v));
+    if (g.dataset.setting === 'quietEveryMin') g.classList.toggle('off', !s.quiet);
+  }
+  for (const p of document.querySelectorAll<HTMLElement>('.quiet-copy')) {
+    p.textContent = quietCopy(s.quietEveryMin);
+    p.classList.toggle('off', !s.quiet);
+  }
   for (const i of document.querySelectorAll<HTMLInputElement>('#check-toggles input')) {
     const k = i.dataset.key!;
     i.checked = (CHECK_IDS as string[]).includes(k) ? s.checks[k as keyof Settings['checks']] : (s[k as 'eyes' | 'twenty' | 'stillness' | 'touch'] as boolean);
   }
 }
 
+const EMPTY: Record<CamState, string> = {
+  off: 'Camera preview', asking: 'Waiting for permission', loading: 'Loading models', on: '', denied: 'Camera blocked', error: 'Camera problem', sleeping: 'Camera rests between spot checks',
+};
+
 export function renderCamera(state: CamState, info: string) {
   $('video-wrap').classList.toggle('live', state === 'on');
-  $('cam-info').textContent = info;
+  setText($('cam-info'), info);
+  setText($('video-empty-text'), EMPTY[state]);
   const btn = $('btn-camera') as HTMLButtonElement;
-  btn.textContent = state === 'on' || state === 'sleeping' || state === 'asking' || state === 'loading' ? 'Stop camera' : 'Start camera';
-  btn.className = state === 'on' || state === 'sleeping' ? '' : 'primary';
+  setText(btn, state === 'on' || state === 'sleeping' || state === 'asking' || state === 'loading' ? 'Stop camera' : 'Start camera');
+  btn.classList.toggle('primary', !(state === 'on' || state === 'sleeping'));
   btn.disabled = state === 'asking' || state === 'loading';
 }
 
-export function renderGuide(o: { show: boolean; cameraOn: boolean; calibrating: boolean }) {
+export interface GuideView {
+  show: boolean;
+  step: 1 | 2 | 3 | 4;
+  cam: CamState;
+  message: string;
+  notifications: boolean;
+  notifyBlocked: boolean;
+  notifySupported: boolean;
+}
+
+export function renderGuide(o: GuideView) {
   $('guide').hidden = !o.show;
-  const state = (n: number) => (n === 1 ? (o.cameraOn ? 'done' : 'now') : n === 2 ? (o.cameraOn ? 'now' : 'next') : 'next');
-  for (const li of document.querySelectorAll<HTMLElement>('#guide-steps li')) li.dataset.state = state(Number(li.dataset.step));
+  $('main').dataset.guide = o.show ? String(o.step) : 'off';
+  if (!o.show) return;
+  $('guide').dataset.step = String(o.step);
+  for (const li of document.querySelectorAll<HTMLElement>('#guide-steps li')) {
+    const n = Number(li.dataset.step);
+    li.dataset.state = n < o.step ? 'done' : n === o.step ? 'now' : 'next';
+    if (n === o.step) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
+  }
+  const start = $('guide-start') as HTMLButtonElement;
+  setText($('guide-start-text'), o.cam === 'asking' ? 'Waiting for permission' : o.cam === 'loading' ? 'Loading models' : 'Start camera');
+  start.disabled = o.cam === 'asking' || o.cam === 'loading';
+  const msg = $('guide-msg');
+  msg.hidden = !o.message;
+  setText(msg, o.message);
+  $('fr-notify-card').hidden = !o.notifySupported;
+  const en = $('fr-enable-notify') as HTMLButtonElement;
+  en.hidden = o.notifications;
+  en.disabled = o.notifyBlocked;
+  setText(en, o.notifyBlocked ? 'Blocked in browser settings' : 'Enable notifications');
+  setText($('fr-notify-state'), o.notifications ? 'Notifications are on.' : o.notifyBlocked ? 'Allow notifications for this page in your browser settings to turn them on.' : '');
 }

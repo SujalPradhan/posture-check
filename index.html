@@ -3,269 +3,420 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#06070a" />
   <title>Posture check</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f7d79'/%3E%3Ccircle cx='16' cy='11' r='4.5' fill='white'/%3E%3Cpath d='M7 26c1-6 5-8 9-8s8 2 9 8z' fill='white'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238b8dff'/%3E%3Cstop offset='1' stop-color='%23ff8ad8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Ccircle cx='16' cy='11' r='4.5' fill='white'/%3E%3Cpath d='M7 26c1-6 5-8 9-8s8 2 9 8z' fill='white'/%3E%3C/svg%3E" />
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
+  <div class="ambient" aria-hidden="true"></div>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="sr-only" id="status-live" role="status" aria-live="polite"></div>
+
   <div class="bars" id="bars">
     <div id="sample-bar" class="sample-bar no-print" role="status" hidden>
       <span><strong>Showing sample data.</strong> This is a simulated profile with 4 weeks of history, not your own. Nothing here is saved.</span>
-      <button id="btn-exit-sample">Exit sample</button>
+      <button id="btn-exit-sample" class="btn small">Exit sample</button>
     </div>
 
-    <div id="banner" class="banner" role="status" aria-live="polite" hidden>
-      <span id="banner-text"></span>
-      <button id="banner-close" class="ghost" aria-label="Dismiss">Dismiss</button>
+    <div id="banner" class="banner no-print" role="status" aria-live="polite" hidden>
+      <span class="banner-dot" aria-hidden="true"></span>
+      <span id="banner-text" class="banner-text"></span>
+      <button id="banner-close" class="btn small ghost" aria-label="Dismiss">Dismiss</button>
     </div>
-  </div>
 
-  <header class="top">
-    <div class="brand">
-      <h1>Posture check</h1>
-      <p class="privacy" id="privacy">Video stays on this device. Nothing is uploaded.</p>
-      <p class="privacy" id="background-note">Tracking only happens while this page is open. A minimised window or background tab keeps tracking at a lower rate. Closing the page stops it.</p>
-      <p class="resumed" id="resumed" role="status" hidden></p>
-    </div>
-    <div class="actions">
-      <button id="btn-camera" class="primary">Start camera</button>
-      <button id="btn-calibrate" disabled>Calibrate</button>
-      <button id="btn-pip" hidden>Mini window</button>
-    </div>
-  </header>
+    <header class="top no-print">
+      <div class="top-in">
+        <div class="brand">
+          <span class="mark" aria-hidden="true"><span class="ic" data-ic="figure"></span></span>
+          <span class="brand-name">Posture <span>check</span></span>
+        </div>
 
-  <nav class="tabs no-print" aria-label="Views">
-    <button class="tab" data-view="live" aria-pressed="true">Live</button>
-    <button class="tab" data-view="stats" aria-pressed="false">Stats</button>
-    <button class="tab" data-view="report" aria-pressed="false">Report</button>
-    <button class="tab" data-view="profile" aria-pressed="false">Profile</button>
-    <div class="seg" id="range-bar" role="group" aria-label="Time range" hidden></div>
-  </nav>
+        <nav class="tabs" aria-label="Views">
+          <button class="tab" data-view="live" aria-pressed="true"><span class="ic" data-ic="live"></span><span class="tab-label">Live</span></button>
+          <button class="tab" data-view="stats" aria-pressed="false"><span class="ic" data-ic="stats"></span><span class="tab-label">Stats</span></button>
+          <button class="tab" data-view="report" aria-pressed="false"><span class="ic" data-ic="report"></span><span class="tab-label">Report</span></button>
+          <button class="tab" data-view="profile" aria-pressed="false"><span class="ic" data-ic="profile"></span><span class="tab-label">Profile</span></button>
+          <button class="tab" data-view="group" aria-pressed="false"><span class="ic" data-ic="group"></span><span class="tab-label">Group</span></button>
+        </nav>
 
-  <main class="layout" id="main" data-view="live" data-details="off">
-    <section class="card session-end" data-v="live" id="session-end" aria-labelledby="end-title" hidden>
-      <span class="badge-sample">Sample session</span>
-      <h2 id="end-title">What you just saw</h2>
-      <p class="end-score" id="end-score"></p>
-      <ul class="end-list" id="end-list"></ul>
-      <p class="note">This was a script. Nothing was saved and no camera was used.</p>
-      <div class="row">
-        <button id="end-sample" class="primary">See a sample profile</button>
-        <button id="end-camera" class="primary">Start my camera</button>
-        <button id="end-dismiss" class="ghost">Close</button>
-      </div>
-    </section>
-
-    <section class="card guide" data-v="live" id="guide" aria-label="Getting started">
-      <h2>Get started in 3 steps</h2>
-      <ol class="steps" id="guide-steps">
-        <li data-step="1"><span class="num">1</span><span><strong>Start the camera.</strong> Video stays on this device.</span></li>
-        <li data-step="2"><span class="num">2</span><span><strong>Sit up straight and press Calibrate.</strong> It takes 10 seconds.</span></li>
-        <li data-step="3"><span class="num">3</span><span><strong>Just work and keep this tab open.</strong> You get a nudge when your posture slips.</span></li>
-      </ol>
-      <div class="row">
-        <button id="guide-sample" class="primary">See a sample profile</button>
-        <button id="guide-play">Play sample session</button>
-      </div>
-      <p class="note">No camera or no data yet? The sample profile shows what the app looks like after four weeks of use.</p>
-    </section>
-
-    <section class="hero card" data-v="live" id="hero" data-kind="idle" aria-live="polite">
-      <div class="hero-label">Status</div>
-      <div class="hero-text" id="hero-text">Camera is off</div>
-      <div class="hero-sub" id="hero-sub">Start the camera, then sit upright and calibrate for 10 seconds.</div>
-      <div class="progress" id="calib-progress" hidden><div></div></div>
-      <div class="hero-today" id="hero-today" hidden>
-        <div><span class="hero-today-label" id="today-label">Good posture today</span> <strong id="today-pct">-</strong></div>
-        <div><span class="hero-today-label" id="fix-label">Top fix today</span> <span id="today-fix">-</span></div>
-      </div>
-      <div class="session-panel" id="session-panel" hidden>
-        <span class="badge-sample">Sample session</span>
-        <p class="session-caption" id="session-caption"></p>
-        <div class="progress" id="session-progress" role="progressbar" aria-label="Sample session progress" aria-valuemin="0" aria-valuemax="100"><div></div></div>
-        <p class="session-explain" id="session-explain"></p>
-      </div>
-      <div class="row demo-row no-print" id="demo-row">
-        <button id="btn-sample" class="ghost">See a sample profile</button>
-        <button id="btn-play-session" class="ghost">Play sample session</button>
-        <button id="btn-details" class="ghost" aria-expanded="false" aria-controls="check-cards">Details</button>
-      </div>
-    </section>
-
-    <section data-v="live" class="preview card">
-      <div class="video-wrap" id="video-wrap">
-        <video id="video" playsinline muted autoplay></video>
-        <canvas id="overlay"></canvas>
-        <canvas id="sample-figure" role="img" aria-label="Simulated posture" hidden></canvas>
-        <div class="video-empty" id="video-empty">Camera preview</div>
-      </div>
-      <div class="preview-row">
-        <label class="switch"><input type="checkbox" id="opt-overlay" /> Show landmarks</label>
-        <span class="chip" id="cam-info">Off</span>
-      </div>
-    </section>
-
-    <section data-v="live" data-detail class="checks" aria-label="Posture checks">
-      <h2>Posture</h2>
-      <p class="note">Each value is a change from your own baseline. Forward head is not a clinical measurement.</p>
-      <div class="cards" id="check-cards"></div>
-    </section>
-
-    <section data-v="live" data-detail class="card eyes" aria-label="Eyes">
-      <h2>Eyes</h2>
-      <div class="stats" id="eye-stats"></div>
-      <p class="note" id="eye-note"></p>
-    </section>
-
-    <section data-v="live" data-detail class="card timers" aria-label="Timers">
-      <h2>Timers</h2>
-      <div class="stats" id="timer-stats"></div>
-    </section>
-
-    <section data-v="live" class="card timeline-card" aria-label="Today">
-      <h2 id="timeline-title">Today</h2>
-      <canvas id="timeline" height="34"></canvas>
-      <div class="axis" id="timeline-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-      <div class="legend"><i class="dot good"></i>Good <i class="dot issue"></i>Issue <i class="dot away"></i>Away</div>
-    </section>
-
-    <section data-v="live" class="card settings" aria-label="Settings">
-      <h2>Settings</h2>
-      <div class="field"><label for="set-sens">Sensitivity <output id="out-sens"></output></label><input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" /></div>
-      <div class="field"><label for="set-mode">Mode</label>
-        <select id="set-mode"><option value="continuous">Continuous</option><option value="spot">Spot check</option></select></div>
-      <div class="field" id="field-spot"><label for="set-spot">Spot check every (min)</label><input type="number" id="set-spot" min="1" max="120" /></div>
-      <div class="field"><label for="set-fps">Detection rate</label>
-        <select id="set-fps"><option value="2">2 per second</option><option value="5">5 per second</option><option value="10">10 per second</option><option value="15">15 per second</option></select></div>
-      <div class="field"><label for="set-break">Break reminder every (min)</label><input type="number" id="set-break" min="5" max="240" /></div>
-      <fieldset><legend>Checks</legend><div class="toggles" id="check-toggles"></div></fieldset>
-      <fieldset><legend>Alerts</legend>
-        <div class="toggles">
-          <label class="switch"><input type="checkbox" id="set-notify" /> Desktop notifications</label>
-          <label class="switch"><input type="checkbox" id="set-sounds" /> Sounds</label>
-        </div></fieldset>
-    </section>
-
-    <section class="card profile-head" data-v="profile" id="profile-head" aria-label="Profile">
-      <div class="avatar" id="profile-avatar" aria-hidden="true">?</div>
-      <div class="profile-id">
-        <span class="badge-sample" id="profile-badge" hidden>Sample profile</span>
-        <h2 id="profile-title">Your profile</h2>
-        <label class="name-field" id="name-field">Display name <input type="text" id="profile-name" maxlength="40" autocomplete="off" placeholder="Add your name" /></label>
-        <p class="profile-role" id="profile-role"></p>
-        <p class="profile-since" id="profile-since"></p>
-      </div>
-    </section>
-
-    <section class="card cta" data-v="profile" id="profile-empty" aria-label="Not enough history" hidden>
-      <p id="profile-empty-text"><strong>Not enough history yet.</strong> Your profile fills in after you have tracked on 3 different days.</p>
-      <button id="profile-sample" class="primary">See a sample profile</button>
-    </section>
-
-    <section class="card profile-summary" data-v="profile" id="profile-summary" aria-label="Summary">
-      <h2>Summary</h2>
-      <div class="stats" id="profile-stats"></div>
-    </section>
-
-    <section class="card profile-progress" data-v="profile" id="profile-progress-card" aria-label="Progress over time">
-      <h2>Progress over time</h2>
-      <div id="profile-progress"></div>
-      <p class="note chart-line" id="profile-progress-readout" aria-live="polite"></p>
-      <p id="profile-progress-caption"></p>
-      <div class="chart-legend note">
-        <span class="key"><i class="dot good"></i>80% or more</span><span class="key"><i class="dot mixed"></i>50 to 79%</span><span class="key"><i class="dot poor"></i>Under 50%</span>
-        <span class="key"><i class="key-line"></i>7 day average</span><span class="key"><i class="key-dash"></i>Advice</span>
-      </div>
-      <ol class="ms-key" id="profile-progress-key"></ol>
-    </section>
-
-    <section class="card profile-records" data-v="profile" id="profile-records-card" aria-label="Records and personal bests">
-      <h2>Records and personal bests</h2>
-      <div class="stats" id="profile-records"></div>
-    </section>
-
-    <section class="card profile-issue" data-v="profile" id="profile-issue-card" aria-label="Main issue">
-      <h2>Main issue and how it changed</h2>
-      <h3 class="chart-h" id="profile-issue-chart-title"></h3>
-      <div id="profile-issue-chart"></div>
-      <div id="profile-issue"></div>
-    </section>
-
-    <section class="card profile-miles" data-v="profile" id="profile-miles-card" aria-label="Milestones">
-      <h2>Milestones</h2>
-      <ol class="timeline-list" id="profile-milestones"></ol>
-    </section>
-
-    <section class="card profile-advice" data-v="profile" id="profile-advice-card" aria-label="Advice and whether it helped">
-      <h2>Advice given and whether it helped</h2>
-      <div id="profile-advice"></div>
-    </section>
-
-    <section class="card profile-weeks" data-v="profile" id="profile-weeks-card" aria-label="Week by week">
-      <details id="profile-weeks-details">
-        <summary>Week by week numbers</summary>
-        <div class="table-wrap"><table id="profile-weeks"><thead><tr><th>Week</th><th>Days</th><th>Hours</th><th>Good</th><th>Top cause</th><th>Breaks</th><th>Blinks/min</th></tr></thead><tbody></tbody></table></div>
-      </details>
-    </section>
-
-    <section class="card cta" data-v="stats" id="stats-cta" aria-label="Sample data" hidden>
-      <p><strong>Not enough data yet.</strong> Stats fill in after you track for a while.</p>
-      <button id="stats-sample" class="primary">See a sample profile</button>
-    </section>
-
-    <section class="card score" data-v="stats" aria-label="Good posture">
-      <h2>Good posture <span id="score-range"></span></h2>
-      <div class="score-row">
-        <div class="score-num" id="score-num">-</div>
-        <div class="score-side" id="score-side"></div>
-      </div>
-    </section>
-
-    <section class="card trend" data-v="stats" aria-label="Good posture over time">
-      <h2>Good posture over time</h2>
-      <div id="trend-chart"></div>
-      <p class="note" id="trend-caption"></p>
-    </section>
-
-    <section class="card causes" data-v="stats" aria-label="What made it bad">
-      <h2>What made it bad</h2>
-      <div id="cause-list"></div>
-    </section>
-
-    <section class="card side-stats" data-v="stats" aria-label="Eyes, sitting and face touches">
-      <h2>Eyes</h2>
-      <div class="stats" id="eye-summary"></div>
-      <h2 class="gap">Sitting and breaks</h2>
-      <div class="stats" id="sit-summary"></div>
-      <h2 class="gap">Face touches</h2>
-      <div class="stats" id="touch-summary"></div>
-    </section>
-
-    <section class="card history" data-v="stats" aria-label="Daily history and data">
-      <h2>Daily history</h2>
-      <table id="history-table"><thead><tr><th>Day</th><th>Good</th><th>Blinks/min</th><th>Breaks</th><th>Touches</th></tr></thead><tbody></tbody></table>
-      <div class="row">
-        <button id="btn-export">Export JSON</button>
-        <button id="btn-export-csv">Export CSV</button>
-        <button id="btn-clear" class="danger">Clear all</button>
-      </div>
-      <p class="note" id="store-note">Stored only in this browser, kept for 90 days. Tracking only happens while this page is open.</p>
-    </section>
-
-    <section class="card report" data-v="report" id="report" aria-label="Posture report">
-      <div class="report-head">
-        <h2>Report</h2>
-        <div class="row no-print">
-          <button id="btn-copy-report">Copy report</button>
-          <button id="btn-print-report">Print</button>
+        <div class="top-actions">
+          <button id="head-status" class="hstatus" data-kind="idle" aria-label="Current status, open Live"><i class="dot-live" aria-hidden="true"></i><span id="head-status-text">Camera off</span></button>
+          <button id="btn-help" class="icon-btn" aria-label="Show the setup guide" title="Setup guide"><span class="ic" data-ic="help"></span></button>
+          <button id="btn-settings" class="icon-btn" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-sheet"><span class="ic" data-ic="gear"></span></button>
         </div>
       </div>
-      <div id="report-body"></div>
-      <div class="row cta-row no-print" id="report-cta" hidden>
-        <button id="report-sample" class="primary">See a sample profile</button>
+    </header>
+  </div>
+
+  <main class="layout" id="main" data-view="live" data-details="off" data-guide="off" tabindex="-1">
+    <div class="view-bar no-print" id="view-bar" hidden>
+      <div class="seg" id="range-bar" role="group" aria-label="Time range"></div>
+    </div>
+
+    <section class="view" id="view-live" data-v="live">
+      <p class="resumed" id="resumed" role="status" hidden></p>
+
+      <section class="card session-end" id="session-end" aria-labelledby="end-title" hidden>
+        <span class="badge-sample">Sample session</span>
+        <h2 id="end-title" class="display sm">What you <em>just saw</em></h2>
+        <p class="end-score" id="end-score"></p>
+        <ul class="end-list" id="end-list"></ul>
+        <p class="note">This was a script. Nothing was saved and no camera was used.</p>
+        <div class="row">
+          <button id="end-sample" class="btn primary">See a sample profile</button>
+          <button id="end-camera" class="btn primary">Start my camera</button>
+          <button id="end-dismiss" class="btn ghost">Close</button>
+        </div>
+      </section>
+
+      <div class="live-grid">
+        <div class="live-col">
+          <section class="card guide" id="guide" aria-labelledby="guide-title" data-step="1" hidden>
+            <div class="guide-head">
+              <div>
+                <p class="eyebrow">Getting started</p>
+                <h2 class="display" id="guide-title">Let's get you <em>set up</em></h2>
+              </div>
+              <button id="guide-close" class="icon-btn small" aria-label="Close the guide" title="Close"><span class="ic" data-ic="close"></span></button>
+            </div>
+
+            <ol class="steps" id="guide-steps">
+              <li data-step="1" data-state="now"><span class="num"><span class="n">1</span><span class="ic" data-ic="check"></span></span><span class="step-body"><strong>Start camera</strong><small>Video stays on this device</small></span></li>
+              <li data-step="2" data-state="next"><span class="num"><span class="n">2</span><span class="ic" data-ic="check"></span></span><span class="step-body"><strong>Sit normally</strong><small>Look at your main screen</small></span></li>
+              <li data-step="3" data-state="next"><span class="num"><span class="n">3</span><span class="ic" data-ic="check"></span></span><span class="step-body"><strong>Calibrate</strong><small>Takes 10 seconds</small></span></li>
+              <li data-step="4" data-state="next"><span class="num"><span class="n">4</span><span class="ic" data-ic="check"></span></span><span class="step-body"><strong>Done</strong><small>Pick your nudges</small></span></li>
+            </ol>
+
+            <div class="gp" data-gp="1">
+              <p class="gp-lead">Turn on your camera so the app can see how you sit. Everything is worked out on this device. No video or image is ever uploaded or saved.</p>
+              <div class="row actions">
+                <button id="guide-start" class="btn primary big"><span class="ic" data-ic="camera"></span><span id="guide-start-text">Start camera</span></button>
+                <button id="guide-sample" class="btn">See a sample profile</button>
+                <button id="guide-play" class="btn ghost">Play sample session</button>
+              </div>
+              <p class="fine">No camera? The samples show what the app does after a few weeks of use.</p>
+            </div>
+
+            <div class="gp" data-gp="2">
+              <p class="gp-lead">Sit the way you normally do and look at the screen you use most. No need to sit stiff.</p>
+              <div class="callout"><p class="callout-hint">Calibrate while looking at the screen you use most.</p><p class="fine">Using two monitors? Turning your head toward a second screen is fine.</p></div>
+              <div class="row actions">
+                <button id="guide-ready" class="btn primary big">Calibrate now</button>
+              </div>
+            </div>
+
+            <div class="gp" data-gp="3">
+              <div class="calib">
+                <div class="ring" role="progressbar" aria-label="Calibration progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="guide-ring">
+                  <svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ringg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b8dff"/><stop offset="1" stop-color="#ff8ad8"/></linearGradient></defs><circle class="ring-bg" cx="50" cy="50" r="44"/><circle class="ring-fg" id="guide-ring-fg" cx="50" cy="50" r="44"/></svg>
+                  <span class="ring-text" id="guide-ring-text">10 s</span>
+                </div>
+                <div class="calib-copy">
+                  <p class="gp-lead">Hold still and keep looking at your screen.</p>
+                  <div class="callout"><p class="callout-hint" id="calib-hint">Calibrate while looking at the screen you use most.</p><p class="fine" id="calib-note">Using two monitors? Turning your head toward a second screen is fine.</p></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="gp" data-gp="4">
+              <p class="gp-lead">All set. The app now watches for changes from your own normal posture. Two quick things before you start.</p>
+              <div class="done-grid">
+                <div class="mini" id="fr-notify-card">
+                  <h3>Get nudges when this tab is hidden</h3>
+                  <p>Desktop notifications tell you when your posture slips while you work in another window.</p>
+                  <button id="fr-enable-notify" class="btn primary">Enable notifications</button>
+                  <p class="fine" id="fr-notify-state" role="status"></p>
+                </div>
+                <div class="mini">
+                  <h3>Quiet mode</h3>
+                  <label class="inline-switch"><input type="checkbox" class="toggle" id="fr-quiet" data-setting="quiet" /><span>Limit how often it nudges</span></label>
+                  <div class="seg-set" id="fr-quiet-every" data-setting="quietEveryMin" role="radiogroup" aria-label="Quiet mode interval">
+                    <button role="radio" aria-checked="false" data-value="5">5 min</button><button role="radio" aria-checked="false" data-value="10">10 min</button><button role="radio" aria-checked="false" data-value="15">15 min</button><button role="radio" aria-checked="false" data-value="30">30 min</button>
+                  </div>
+                  <p class="fine quiet-copy">At most one nudge every 10 min</p>
+                </div>
+                <div class="mini wide">
+                  <h3>Your history stays here</h3>
+                  <p>Your posture is saved on this device by the minute. See how it changes in Stats or Profile.</p>
+                  <div class="row"><button id="fr-stats" class="btn small">Open Stats</button><button id="fr-profile" class="btn small">Open Profile</button></div>
+                </div>
+              </div>
+              <div class="row actions"><button id="guide-done" class="btn primary big">Start tracking</button></div>
+            </div>
+
+            <p class="guide-msg" id="guide-msg" role="status" hidden></p>
+          </section>
+
+          <section class="card hero" id="hero" data-kind="idle" aria-label="Posture status">
+            <div class="hero-top"><span class="eyebrow">Right now</span><span class="orb" aria-hidden="true"></span></div>
+            <div class="hero-text" id="hero-text">Camera is off</div>
+            <div class="hero-sub" id="hero-sub">Start the camera, then sit how you normally sit and calibrate for 10 seconds.</div>
+            <div class="progress" id="calib-progress" role="progressbar" aria-label="Calibration progress" aria-valuemin="0" aria-valuemax="100" hidden><div></div></div>
+            <div class="hero-today" id="hero-today" hidden>
+              <div class="tile"><span class="tile-label" id="today-label">Good posture today</span><strong class="tile-num" id="today-pct">-</strong><span class="tile-bar" aria-hidden="true"><i id="today-bar"></i></span></div>
+              <div class="tile wide"><span class="tile-label" id="fix-label">Top fix today</span><span class="tile-text" id="today-fix">-</span></div>
+            </div>
+            <div class="session-panel" id="session-panel" hidden>
+              <span class="badge-sample">Sample session</span>
+              <p class="session-caption" id="session-caption"></p>
+              <div class="progress thin" id="session-progress" role="progressbar" aria-label="Sample session progress" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+              <p class="session-explain" id="session-explain"></p>
+            </div>
+            <div class="row demo-row no-print" id="demo-row">
+              <button id="btn-sample" class="btn small ghost">See a sample profile</button>
+              <button id="btn-play-session" class="btn small ghost">Play sample session</button>
+              <button id="btn-details" class="btn small ghost" aria-expanded="false" aria-controls="check-cards">Details</button>
+            </div>
+          </section>
+
+        <section class="card timeline-card" aria-label="Today">
+          <h2 class="eyebrow" id="timeline-title">Today</h2>
+          <canvas id="timeline" height="34"></canvas>
+          <div class="axis" id="timeline-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+          <div class="legend"><i class="dot good"></i>Good <i class="dot issue"></i>Issue <i class="dot away"></i>Away</div>
+        </section>
+        </div>
+
+        <section class="preview" aria-label="Camera">
+          <div class="video-wrap" id="video-wrap">
+            <video id="video" playsinline muted autoplay></video>
+            <canvas id="overlay"></canvas>
+            <canvas id="sample-figure" role="img" aria-label="Simulated posture" hidden></canvas>
+            <div class="video-empty" id="video-empty"><span class="ic big" data-ic="camera"></span><strong id="video-empty-text">Camera preview</strong><small>Your video never leaves this device</small></div>
+            <div class="pill status-pill" id="cam-pill" data-kind="idle"><i class="dot-live" aria-hidden="true"></i><span id="cam-pill-text">Camera off</span></div>
+            <span class="pill info-pill" id="cam-info">Off</span>
+          </div>
+          <div class="cam-actions no-print">
+            <button id="btn-camera" class="btn primary">Start camera</button>
+            <button id="btn-calibrate" class="btn" disabled>Calibrate</button>
+            <button id="btn-pip" class="btn ghost" hidden>Mini window</button>
+          </div>
+        </section>
       </div>
+
+      <section data-detail class="checks" aria-label="Posture checks">
+        <div class="section-head"><h2 class="eyebrow">Posture checks</h2><p class="note">Each value is a change from your own baseline. Forward head is not a clinical measurement.</p></div>
+        <div class="cards" id="check-cards"></div>
+      </section>
+
+      <div class="pair" data-detail>
+        <section class="card eyes" aria-label="Eyes">
+          <h2 class="eyebrow">Eyes</h2>
+          <div class="stats" id="eye-stats"></div>
+          <p class="note" id="eye-note"></p>
+        </section>
+        <section class="card timers" aria-label="Timers">
+          <h2 class="eyebrow">Timers</h2>
+          <div class="stats" id="timer-stats"></div>
+        </section>
+      </div>
+
     </section>
 
+    <section class="view" id="view-profile" data-v="profile" hidden>
+      <section class="card profile-head" id="profile-head" aria-label="Profile">
+        <div class="avatar" id="profile-avatar" aria-hidden="true">?</div>
+        <div class="profile-id">
+          <span class="badge-sample" id="profile-badge" hidden>Sample profile</span>
+          <h2 id="profile-title" class="display sm">Your profile</h2>
+          <label class="name-field" id="name-field">Display name <input type="text" id="profile-name" maxlength="40" autocomplete="off" placeholder="Add your name" /></label>
+          <p class="profile-role" id="profile-role"></p>
+          <p class="profile-since" id="profile-since"></p>
+        </div>
+      </section>
+
+      <section class="card cta" id="profile-empty" aria-label="Not enough history" hidden>
+        <p id="profile-empty-text"><strong>Not enough history yet.</strong> Your profile fills in after you have tracked on 3 different days.</p>
+        <button id="profile-sample" class="btn primary">See a sample profile</button>
+      </section>
+
+      <section class="card profile-summary" id="profile-summary" aria-label="Summary">
+        <h2 class="eyebrow">Summary</h2>
+        <div class="stats" id="profile-stats"></div>
+      </section>
+
+      <section class="card profile-progress" id="profile-progress-card" aria-label="Progress over time">
+        <h2 class="eyebrow">Progress over time</h2>
+        <div id="profile-progress"></div>
+        <p class="note chart-line" id="profile-progress-readout" aria-live="polite"></p>
+        <p id="profile-progress-caption"></p>
+        <div class="chart-legend note">
+          <span class="key"><i class="dot good"></i>80% or more</span><span class="key"><i class="dot mixed"></i>50 to 79%</span><span class="key"><i class="dot poor"></i>Under 50%</span>
+          <span class="key"><i class="key-line"></i>7 day average</span><span class="key"><i class="key-dash"></i>Advice</span>
+        </div>
+        <ol class="ms-key" id="profile-progress-key"></ol>
+      </section>
+
+      <section class="card profile-records" id="profile-records-card" aria-label="Records and personal bests">
+        <h2 class="eyebrow">Records and personal bests</h2>
+        <div class="stats" id="profile-records"></div>
+      </section>
+
+      <section class="card profile-issue" id="profile-issue-card" aria-label="Main issue">
+        <h2 class="eyebrow">Main issue and how it changed</h2>
+        <h3 class="chart-h" id="profile-issue-chart-title"></h3>
+        <div id="profile-issue-chart"></div>
+        <div id="profile-issue"></div>
+      </section>
+
+      <section class="card profile-miles" id="profile-miles-card" aria-label="Milestones">
+        <h2 class="eyebrow">Milestones</h2>
+        <ol class="timeline-list" id="profile-milestones"></ol>
+      </section>
+
+      <section class="card profile-advice" id="profile-advice-card" aria-label="Advice and whether it helped">
+        <h2 class="eyebrow">Advice given and whether it helped</h2>
+        <div id="profile-advice"></div>
+      </section>
+
+      <section class="card profile-weeks" id="profile-weeks-card" aria-label="Week by week">
+        <details id="profile-weeks-details">
+          <summary>Week by week numbers</summary>
+          <div class="table-wrap"><table id="profile-weeks"><thead><tr><th>Week</th><th>Days</th><th>Hours</th><th>Good</th><th>Top cause</th><th>Breaks</th><th>Blinks/min</th></tr></thead><tbody></tbody></table></div>
+        </details>
+      </section>
+    </section>
+
+    <section class="view" id="view-stats" data-v="stats" hidden>
+      <section class="card cta" id="stats-cta" aria-label="Sample data" hidden>
+        <p><strong>Not enough data yet.</strong> Stats fill in after you track for a while.</p>
+        <button id="stats-sample" class="btn primary">See a sample profile</button>
+      </section>
+
+      <section class="card score" aria-label="Good posture">
+        <h2 class="eyebrow">Good posture <span id="score-range"></span></h2>
+        <div class="score-row">
+          <div class="score-num" id="score-num">-</div>
+          <div class="score-side" id="score-side"></div>
+        </div>
+      </section>
+
+      <section class="card trend" aria-label="Good posture over time">
+        <h2 class="eyebrow">Good posture over time</h2>
+        <div id="trend-chart"></div>
+        <p class="note" id="trend-caption"></p>
+      </section>
+
+      <div class="pair">
+        <section class="card causes" aria-label="What made it bad">
+          <h2 class="eyebrow">What made it bad</h2>
+          <div id="cause-list"></div>
+        </section>
+
+        <section class="card side-stats" aria-label="Eyes, sitting and face touches">
+          <h2 class="eyebrow">Eyes</h2>
+          <div class="stats" id="eye-summary"></div>
+          <h2 class="eyebrow gap">Sitting and breaks</h2>
+          <div class="stats" id="sit-summary"></div>
+          <h2 class="eyebrow gap">Face touches</h2>
+          <div class="stats" id="touch-summary"></div>
+        </section>
+      </div>
+
+      <section class="card history" aria-label="Daily history">
+        <h2 class="eyebrow">Daily history</h2>
+        <div class="table-wrap"><table id="history-table"><thead><tr><th>Day</th><th>Good</th><th>Blinks/min</th><th>Breaks</th><th>Touches</th></tr></thead><tbody></tbody></table></div>
+        <div class="row no-print"><button id="btn-open-data" class="btn small">Export or clear data</button></div>
+      </section>
+    </section>
+
+    <section class="view" id="view-report" data-v="report" hidden>
+      <section class="card report" id="report" aria-label="Posture report">
+        <div class="report-head">
+          <h2 class="display sm">Report</h2>
+          <div class="row no-print">
+            <button id="btn-copy-report" class="btn small">Copy report</button>
+            <button id="btn-print-report" class="btn small">Print</button>
+          </div>
+        </div>
+        <div id="report-body"></div>
+        <div class="row cta-row no-print" id="report-cta" hidden>
+          <button id="report-sample" class="btn primary">See a sample profile</button>
+        </div>
+      </section>
+    </section>
+
+    <section class="view" id="view-group" data-v="group" hidden>
+      <section class="card coming" aria-label="Group">
+        <p class="eyebrow">Group</p>
+        <h2 class="display sm">Coming <em>next</em></h2>
+        <p class="lede">Sit well together. Group sessions are on the way.</p>
+      </section>
+    </section>
+
+    <footer class="foot no-print">
+      <p class="privacy" id="privacy">Video stays on this device. Nothing is uploaded.</p>
+      <p class="privacy" id="background-note">Tracking only happens while this page is open. A minimised window or background tab keeps tracking at a lower rate. Closing the page stops it.</p>
+    </footer>
   </main>
+
+  <div class="scrim no-print" id="sheet-scrim" data-open="false"></div>
+  <aside class="sheet no-print" id="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-open="false">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="settings-title" class="display sm">Settings</h2>
+      <button id="settings-close" class="icon-btn small" aria-label="Close settings"><span class="ic" data-ic="close"></span></button>
+    </div>
+    <div class="sheet-body" id="sheet-body">
+      <section class="sgroup" aria-labelledby="g-nudges">
+        <h3 class="eyebrow" id="g-nudges">Nudges</h3>
+        <div class="srow stack">
+          <label class="srow-line"><span class="srow-text"><span class="srow-title">Quiet mode</span><span class="srow-desc">Hold back nudges so they do not pile up.</span></span><input type="checkbox" class="toggle" id="set-quiet" data-setting="quiet" /></label>
+          <div class="seg-set" id="set-quiet-every" data-setting="quietEveryMin" role="radiogroup" aria-label="Quiet mode interval">
+            <button role="radio" aria-checked="false" data-value="5">5 min</button><button role="radio" aria-checked="false" data-value="10">10 min</button><button role="radio" aria-checked="false" data-value="15">15 min</button><button role="radio" aria-checked="false" data-value="30">30 min</button>
+          </div>
+          <p class="fine quiet-copy" id="quiet-copy">At most one nudge every 10 min</p>
+        </div>
+        <label class="srow"><span class="srow-text"><span class="srow-title">Desktop notifications</span><span class="srow-desc">Alerts when this tab is not in front.</span></span><input type="checkbox" class="toggle" id="set-notify" /></label>
+        <label class="srow"><span class="srow-text"><span class="srow-title">Sounds</span><span class="srow-desc">A soft tone with each nudge.</span></span><input type="checkbox" class="toggle" id="set-sounds" data-setting="sounds" /></label>
+        <label class="srow"><span class="srow-text"><span class="srow-title">Break reminder</span><span class="srow-desc">Remind me to stand up every</span></span><span class="num-wrap"><input type="number" id="set-break" min="5" max="240" aria-label="Break reminder in minutes" /><span>min</span></span></label>
+      </section>
+
+      <section class="sgroup" aria-labelledby="g-checks">
+        <h3 class="eyebrow" id="g-checks">Checks</h3>
+        <div class="srow stack">
+          <div class="srow-line"><label class="srow-text" for="set-sens"><span class="srow-title">Sensitivity</span><span class="srow-desc">How quickly a change counts as an issue.</span></label><output id="out-sens" class="out"></output></div>
+          <input type="range" id="set-sens" min="0.5" max="1.5" step="0.1" />
+        </div>
+        <div class="toggles" id="check-toggles"></div>
+      </section>
+
+      <section class="sgroup" aria-labelledby="g-mode">
+        <h3 class="eyebrow" id="g-mode">Mode</h3>
+        <div class="srow stack">
+          <div class="seg-set" id="set-mode" data-setting="mode" role="radiogroup" aria-label="Mode">
+            <button role="radio" aria-checked="false" data-value="continuous">Continuous</button><button role="radio" aria-checked="false" data-value="spot">Spot check</button>
+          </div>
+          <p class="fine">Spot check turns the camera on for a few seconds now and then, then lets it rest.</p>
+        </div>
+        <label class="srow" id="field-spot"><span class="srow-text"><span class="srow-title">Spot check every</span></span><span class="num-wrap"><input type="number" id="set-spot" min="1" max="120" aria-label="Spot check every, in minutes" /><span>min</span></span></label>
+      </section>
+
+      <section class="sgroup" aria-labelledby="g-camera">
+        <h3 class="eyebrow" id="g-camera">Camera</h3>
+        <div class="srow stack">
+          <div class="srow-line"><span class="srow-text"><span class="srow-title" id="fps-label">Detection rate</span><span class="srow-desc">Checks per second. Higher uses more battery.</span></span></div>
+          <div class="seg-set" id="set-fps" data-setting="fps" role="radiogroup" aria-labelledby="fps-label">
+            <button role="radio" aria-checked="false" data-value="2">2</button><button role="radio" aria-checked="false" data-value="5">5</button><button role="radio" aria-checked="false" data-value="10">10</button><button role="radio" aria-checked="false" data-value="15">15</button>
+          </div>
+        </div>
+        <label class="srow"><span class="srow-text"><span class="srow-title">Show landmarks</span><span class="srow-desc">Draw the tracked points on the preview.</span></span><input type="checkbox" class="toggle" id="opt-overlay" data-setting="overlay" /></label>
+        <div class="srow" id="field-pip" hidden><span class="srow-text"><span class="srow-title">Mini window</span><span class="srow-desc">A small always-on-top status window.</span></span><button id="set-pip" class="btn small">Open</button></div>
+      </section>
+
+      <section class="sgroup" aria-labelledby="g-data" id="group-data">
+        <h3 class="eyebrow" id="g-data">Data</h3>
+        <div class="srow stack">
+          <p class="fine" id="store-note">Stored only in this browser, kept for 90 days. Tracking only happens while this page is open.</p>
+          <div class="row">
+            <button id="btn-export" class="btn small">Export JSON</button>
+            <button id="btn-export-csv" class="btn small">Export CSV</button>
+            <button id="btn-clear" class="btn small danger">Clear all</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </aside>
 </body>
 </html>
