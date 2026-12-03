@@ -147,6 +147,8 @@ async function main() {
       assert.match(await text(page, '#privacy'), /never leaves|stays on this device/i);
       assert.equal(await page.locator('.check').count(), 8);
       assert.equal(await heroText(page), 'Camera is off');
+      for (const id of ['guide-sample', 'guide-play']) assert.equal(await page.locator(`#${id}`).isVisible(), true, `${id} shows in the stepper`);
+      for (const id of ['btn-sample', 'btn-play-session']) assert.equal(await page.evaluate((i) => !document.getElementById(i)!.hidden, id), true, `${id} is offered before calibration`);
       assert.equal(await page.locator('#opt-overlay').isChecked(), false);
       assert.equal(await page.locator('#set-sounds').isChecked(), false);
       assert.equal(await page.locator('#set-sens').inputValue(), '1');
@@ -257,6 +259,7 @@ async function main() {
       const base = await page.evaluate(() => localStorage.getItem('pc.baseline.v1'));
       assert.ok(base && JSON.parse(base).n >= 35);
       assert.equal(await page.locator('#btn-calibrate').innerText(), 'Recalibrate');
+      for (const id of ['btn-sample', 'btn-play-session']) assert.equal(await page.locator(`#${id}`).isVisible(), false, `${id} hidden once calibrated`);
       await inject(page, clk.seq(4, 5, () => upright()));
       await shot('05-good');
     });
@@ -461,6 +464,7 @@ async function main() {
       await shot('14-settings-after-reload');
       await closeSettings(page);
       assert.ok(await page.evaluate(() => localStorage.getItem('pc.baseline.v1')));
+      for (const id of ['btn-sample', 'btn-play-session']) assert.equal(await page.locator(`#${id}`).isVisible(), false, `${id} stays hidden after a reload with a baseline`);
       assert.ok((await page.evaluate(() => (window as any).__pc.ready().then(() => (window as any).__pc.stored()))).length > 0, 'history survives the reload in IndexedDB');
     });
 
@@ -1200,7 +1204,7 @@ async function main() {
         await shotUi('settings-bottom');
         await closeSettings(page);
         await page.click('#banner-close').catch(() => undefined);
-        await page.click('#btn-sample');
+        await page.evaluate(() => document.getElementById('btn-sample')!.click());
         await shotUi('profile-sample', true);
         await page.click('.tab[data-view="stats"]');
         await shotUi('stats', true);
@@ -1208,7 +1212,7 @@ async function main() {
         await shotUi('report', true);
         await page.click('#btn-exit-sample');
         await page.click('.tab[data-view="live"]');
-        await page.click('#btn-play-session');
+        await page.evaluate(() => document.getElementById('btn-play-session')!.click());
         await page.waitForFunction(() => document.getElementById('hero-text')!.textContent === 'Your head is drifting forward', null, { timeout: 30_000 });
         await shotUi('sample-session');
         assert.deepEqual(errors, []);

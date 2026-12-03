@@ -437,7 +437,8 @@ function render() {
     notifyBlocked: notifySupported && Notification.permission === 'denied' && !settings.notifications, notifySupported,
   });
   $('guide-done').textContent = guidePhase === 'done' ? 'Close' : 'Start tracking';
-  $('btn-sample').hidden = sampleMode.active;
+  $('btn-sample').hidden = sampleMode.active || !!engine.baseline;
+  $('btn-play-session').hidden = !!engine.baseline && !session;
   $('btn-play-session').textContent = session ? 'Stop sample session' : 'Play sample session';
   $('sample-bar').hidden = !sampleMode.active;
   const sessionNow = session ? sessionStats : null;
