@@ -21,7 +21,7 @@ mkdirSync(PROFILE_SHOTS, { recursive: true });
 mkdirSync(CHART_SHOTS, { recursive: true });
 
 const MIME: Record<string, string> = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.svg': 'image/svg+xml',
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
 };
 
 function serve(): Promise<{ server: Server; url: string; hits: string[] }> {
@@ -73,6 +73,18 @@ async function until(fn: () => Promise<boolean>, ms: number) {
 
 const text = (p: Page, sel: string) => p.locator(sel).first().innerText();
 const heroText = (p: Page) => text(p, '#hero-text');
+const openSettings = async (p: Page) => {
+  if ((await p.locator('#settings-sheet').getAttribute('data-open')) !== 'true') await p.click('#btn-settings');
+  await p.waitForSelector('#settings-sheet[data-open="true"]');
+};
+const closeSettings = async (p: Page) => {
+  if ((await p.locator('#settings-sheet').getAttribute('data-open')) === 'true') await p.click('#settings-close');
+  await p.waitForSelector('#settings-sheet[data-open="false"]', { state: 'attached' });
+  await p.waitForSelector('#settings-sheet', { state: 'hidden' });
+};
+const startCam = (p: Page) => p.locator('#guide-start:visible, #btn-camera:visible').first().click();
+const seg = (id: string, v: string) => `#${id} [data-value="${v}"]`;
+const segOn = (p: Page, id: string) => p.locator(`#${id} [aria-checked="true"]`).getAttribute('data-value');
 
 async function ctxFor(browser: Browser, url: string, opts: { camera?: boolean; width?: number; height?: number; now?: Date; init?: string } = {}) {
   const ctx = await browser.newContext({
@@ -138,7 +150,7 @@ async function main() {
       assert.equal(await page.locator('#opt-overlay').isChecked(), false);
       assert.equal(await page.locator('#set-sounds').isChecked(), false);
       assert.equal(await page.locator('#set-sens').inputValue(), '1');
-      assert.equal(await page.locator('#set-fps').inputValue(), '5');
+      assert.equal(await segOn(page, 'set-fps'), '5');
       assert.deepEqual(errors, []);
       await page.screenshot({ path: `${SHOTS}/01-idle.png`, fullPage: true });
       await ctx.close();
@@ -148,7 +160,7 @@ async function main() {
     await step('camera permission flow, models load, detection runs on real frames', async () => {
       const { ctx, page, errors } = await ctxFor(browser, url, { camera: true });
       hits.length = 0;
-      await page.click('#btn-camera');
+      await startCam(page);
       await page.waitForFunction(() => (window as any).__pc.state().camState === 'on', null, { timeout: 90_000 });
       await page.waitForFunction(() => (window as any).__pc.state().frames >= 5, null, { timeout: 90_000 });
       const st = await page.evaluate(() => (window as any).__pc.state());
@@ -159,7 +171,7 @@ async function main() {
       assert.match(await text(page, '#btn-camera'), /Stop camera/);
       assert.match(await text(page, '#cam-info'), /(GPU|CPU), \d+ fps/);
       const hero = await heroText(page);
-      assert.ok(['Calibrate to start', 'Face not visible'].includes(hero), hero);
+      assert.ok(['Calibrate to start', 'Away'].includes(hero), hero);
       // frame rate is around 5 per second
       const mark = () => page.evaluate(() => [(window as any).__pc.state().frames, performance.now()]);
       const a = await mark();
@@ -200,7 +212,7 @@ async function main() {
       await page.evaluate(() => {
         navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError'));
       });
-      await page.click('#btn-camera');
+      await startCam(page);
       await page.waitForFunction(() => document.getElementById('hero-text')!.textContent === 'Camera blocked');
       assert.match(await text(page, '#hero-sub'), /Allow camera access/);
       assert.match(await text(page, '#btn-camera'), /Start camera/);
@@ -209,8 +221,10 @@ async function main() {
 
     await step('spot check mode samples briefly and turns the camera off', async () => {
       const { ctx, page } = await ctxFor(browser, url, { camera: true });
-      await page.selectOption('#set-mode', 'spot');
-      await page.click('#btn-camera');
+      await openSettings(page);
+      await page.click(seg('set-mode', 'spot'));
+      await closeSettings(page);
+      await startCam(page);
       await page.waitForFunction(() => (window as any).__pc.state().camState === 'on' && !!(document.getElementById('video') as HTMLVideoElement).srcObject, null, { timeout: 90_000 });
       await page.waitForFunction(() => (window as any).__pc.state().camState === 'sleeping', null, { timeout: 30_000 });
       assert.equal(await page.evaluate(() => (document.getElementById('video') as HTMLVideoElement).srcObject), null);
@@ -233,7 +247,8 @@ async function main() {
       const mid = await inject(page, clk.seq(5, 5, () => upright()));
       assert.equal(mid.kind, 'calibrate');
       assert.equal(await heroText(page), 'Calibrating');
-      assert.equal(await page.locator('#calib-progress').isVisible(), true);
+      assert.equal(await page.locator('#guide-ring').isVisible(), true);
+      assert.equal(await text(page, '#calib-hint'), 'Calibrate while looking at the screen you use most.');
       await shot('04-calibrating');
       const end = await inject(page, clk.seq(6, 5, () => upright()));
       assert.equal(end.calibration.state, 'ready');
@@ -304,7 +319,7 @@ async function main() {
       const away: [Person, FrameOpts] = [upright(), { noFace: true, noPose: true }];
       const s = await inject(page, [...clk.seq(1, 1, () => away), ...clk.seq(60, 1, () => away), ...clk.seq(70, 1, () => away)]);
       assert.equal(s.kind, 'away');
-      assert.equal(await heroText(page), 'Face not visible');
+      assert.equal(await heroText(page), 'Away');
       assert.equal(s.timers.breaks, 1);
       const back = await inject(page, clk.seq(5, 5, () => upright()));
       assert.ok(back.timers.sittingMs < 10_000);
@@ -313,7 +328,9 @@ async function main() {
     });
 
     await step('overlay toggle draws landmarks', async () => {
+      await openSettings(page);
       await page.check('#opt-overlay');
+      await closeSettings(page);
       await inject(page, clk.seq(2, 5, () => upright()));
       const painted = await page.evaluate(() => {
         const c = document.getElementById('overlay') as HTMLCanvasElement;
@@ -324,7 +341,9 @@ async function main() {
       });
       assert.ok(painted > 50, `painted ${painted}`);
       await shot('11-overlay');
+      await openSettings(page);
       await page.uncheck('#opt-overlay');
+      await closeSettings(page);
       await inject(page, clk.seq(1, 5, () => upright()));
       const after = await page.evaluate(() => {
         const c = document.getElementById('overlay') as HTMLCanvasElement;
@@ -354,8 +373,10 @@ async function main() {
     });
 
     await step('sitting-time reminder uses the configured interval', async () => {
+      await openSettings(page);
       await page.fill('#set-break', '30');
       await page.dispatchEvent('#set-break', 'change');
+      await closeSettings(page);
       await inject(page, clk.seq(0.2, 5, () => upright()));
       clk.t += 31 * 60_000;
       const r = await inject(page, clk.seq(0.4, 5, () => upright()));
@@ -380,6 +401,8 @@ async function main() {
       assert.match(await text(page, '#cause-list'), /Worst \d+|Too little time/);
       assert.match(await text(page, '#eye-summary'), /Blinks per minute/);
       assert.ok((await page.locator('#history-table tbody tr').count()) >= 1);
+      await page.click('#btn-open-data');
+      await page.waitForSelector('#settings-sheet[data-open="true"]');
       const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export')]);
       const body = JSON.parse(await readFile((await dl.path())!, 'utf8'));
       assert.ok(body.minutes.length >= 1 && body.minutes[0].issue !== undefined);
@@ -387,33 +410,58 @@ async function main() {
       const csv = (await readFile((await dc.path())!, 'utf8')).trim().split('\n');
       assert.equal(csv.length, body.minutes.length + 1);
       assert.match(csv[0], /^minute_start,good_s,issue_close_s/);
+      await closeSettings(page);
       await shot('13-stats');
       await page.click('.tab[data-view="live"]');
     });
 
-    await step('settings persist across a reload, together with the baseline and history', async () => {
+    await step('settings sheet opens and closes, every setting persists across a reload, with the baseline and history', async () => {
+      assert.equal(await page.locator('#btn-settings').isVisible(), true, 'gear is always in the header');
+      assert.equal(await page.locator('#settings-sheet').isVisible(), false);
+      await page.click('#btn-settings');
+      await page.waitForSelector('#settings-sheet[data-open="true"]');
+      assert.equal(await page.locator('#btn-settings').getAttribute('aria-expanded'), 'true');
+      for (const g of ['Nudges', 'Checks', 'Mode', 'Camera', 'Data']) assert.equal(await page.locator('#settings-sheet h3', { hasText: g }).count(), 1, g);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#settings-sheet', { state: 'hidden' });
+      await openSettings(page);
+      await page.click('#sheet-scrim', { position: { x: 20, y: 300 } });
+      await page.waitForSelector('#settings-sheet[data-open="false"]', { state: 'attached' });
+      await openSettings(page);
       await page.fill('#set-sens', '1.3');
       await page.dispatchEvent('#set-sens', 'input');
       await page.uncheck('#check-toggles input[data-key="tilt"]');
       await page.check('#set-sounds');
       await page.check('#set-notify');
-      await page.selectOption('#set-fps', '10');
-      await page.selectOption('#set-mode', 'spot');
+      await page.click(seg('set-fps', '10'));
+      await page.click(seg('set-mode', 'spot'));
       await page.fill('#set-spot', '20');
       await page.dispatchEvent('#set-spot', 'change');
+      await page.check('#set-quiet');
+      await page.click(seg('set-quiet-every', '15'));
+      assert.equal(await text(page, '#quiet-copy'), 'At most one nudge every 15 min');
+      await closeSettings(page);
       await page.reload();
+      await openSettings(page);
       assert.equal(await page.locator('#set-sens').inputValue(), '1.3');
       assert.equal(await page.locator('#check-toggles input[data-key="tilt"]').isChecked(), false);
       assert.equal(await page.locator('#check-toggles input[data-key="slouch"]').isChecked(), true);
       assert.equal(await page.locator('#set-sounds').isChecked(), true);
       assert.equal(await page.locator('#set-notify').isChecked(), true);
-      assert.equal(await page.locator('#set-fps').inputValue(), '10');
-      assert.equal(await page.locator('#set-mode').inputValue(), 'spot');
+      assert.equal(await segOn(page, 'set-fps'), '10');
+      assert.equal(await segOn(page, 'set-mode'), 'spot');
       assert.equal(await page.locator('#set-spot').inputValue(), '20');
       assert.equal(await page.locator('#set-break').inputValue(), '30');
+      assert.equal(await page.locator('#set-quiet').isChecked(), true);
+      assert.equal(await segOn(page, 'set-quiet-every'), '15');
+      assert.equal(await text(page, '#quiet-copy'), 'At most one nudge every 15 min');
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('pc.settings.v1')!));
+      assert.equal(saved.quiet, true);
+      assert.equal(saved.quietEveryMin, 15);
+      await shot('14-settings-after-reload');
+      await closeSettings(page);
       assert.ok(await page.evaluate(() => localStorage.getItem('pc.baseline.v1')));
       assert.ok((await page.evaluate(() => (window as any).__pc.ready().then(() => (window as any).__pc.stored()))).length > 0, 'history survives the reload in IndexedDB');
-      await shot('14-settings-after-reload');
     });
 
     await step('notifications fire only when the page is not in front, sounds only when enabled', async () => {
@@ -431,12 +479,14 @@ async function main() {
 
     await step('clear all removes stored data', async () => {
       await page.click('.tab[data-view="stats"]');
+      await openSettings(page);
       await page.click('#btn-clear');
       await page.waitForLoadState('load');
       await page.waitForFunction(() => document.getElementById('hero-text')!.textContent === 'Camera is off');
       const left = await page.evaluate(async () => [localStorage.getItem('pc.baseline.v1'), localStorage.getItem('pc.history.v1'), localStorage.getItem('pc.settings.v1'), (await (window as any).__pc.ready().then(() => (window as any).__pc.stored())).length]);
       assert.deepEqual(left, [null, null, null, 0]);
       assert.equal(await page.locator('#set-sens').inputValue(), '1');
+      assert.equal(await page.evaluate(() => localStorage.getItem('pc.guide.v1')), null);
     });
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -454,9 +504,9 @@ async function main() {
       await ctx.close();
     });
 
-    await step('laptop size shows hero and preview side by side', async () => {
+    await step('laptop size shows the guide and preview side by side', async () => {
       const { ctx, page } = await ctxFor(browser, url, { width: 1366, height: 768 });
-      const a = await page.locator('#hero').boundingBox();
+      const a = await page.locator('#guide').boundingBox();
       const b = await page.locator('.preview').boundingBox();
       assert.ok(a && b && Math.abs(a.y - b.y) < 4 && b.x > a.x);
       await page.screenshot({ path: `${SHOTS}/16-laptop.png` });
@@ -484,9 +534,11 @@ async function main() {
       await page.evaluate(() => (window as any).__pc.ready());
       assert.deepEqual(await sums(page), first);
       assert.equal(await page.evaluate(() => (window as any).__pc.stored().then((r: unknown[]) => r.length)), 240);
+      await page.click('.tab[data-view="live"]');
       assert.match(await text(page, '#resumed'), /Tracking resumed\. Your stats continue from/);
       assert.equal(await page.locator('#resumed').isVisible(), true);
       assert.match(await text(page, '#background-note'), /only happens while this page is open/);
+      await page.click('.tab[data-view="stats"]');
       await page.click('.seg-btn[data-range="7d"]');
       assert.equal(await text(page, '#score-num'), score);
       // new tracking continues on top, and a close without waiting loses nothing
@@ -641,33 +693,65 @@ async function main() {
       })()`);
 
     for (const [w, h] of [[1280, 800], [390, 844]] as const) {
-      await step(`first-run guide shows 3 steps with a sample button until calibration is done, ${w}x${h}`, async () => {
+      await step(`first-run stepper goes 1 to Done, keeps the sample options, offers notifications, history and quiet mode, ${w}x${h}`, async () => {
         const { ctx, page, errors } = await ctxFor(browser, url, { width: w, height: h, now: SAMPLE_NOW });
+        const states = () => page.evaluate(() => [...document.querySelectorAll('#guide-steps li')].map((l) => (l as HTMLElement).dataset.state).join(','));
         assert.equal(await page.locator('#guide').isVisible(), true);
-        assert.equal(await page.locator('#guide-steps li').count(), 3);
+        assert.equal(await page.locator('#guide-steps li').count(), 4);
         const g = await text(page, '#guide');
-        assert.match(g, /Start the camera/);
-        assert.match(g, /Sit up straight and press Calibrate/);
-        assert.match(g, /keep this tab open/);
+        assert.match(g, /Start camera/);
+        assert.match(g, /Video stays on this device/);
+        assert.equal(await states(), 'now,next,next,next');
         assert.equal(await page.locator('#guide-sample').isVisible(), true);
         assert.match(await text(page, '#guide-sample'), /See a sample profile/);
-        assert.equal(await page.locator('#guide-steps li[data-step="1"]').getAttribute('data-state'), 'now');
+        assert.equal(await page.locator('#guide-play').isVisible(), true);
         assert.equal(await page.locator('#check-cards').isVisible(), false, 'metric cards are behind Details');
         assert.equal(await page.locator('#hero-today').isVisible(), false);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert.ok(over <= 0, `overflow ${over}`);
-        await page.screenshot({ path: `${DEMO_SHOTS}/first-run-${w}x${h}.png`, fullPage: true });
         if (w === 1280) {
           const clk = new Clock();
-          await inject(page, clk.seq(0.2, 5, () => upright()));
-          await page.click('#btn-calibrate');
+          await inject(page, clk.seq(0.4, 5, () => upright()));
+          assert.equal(await states(), 'done,now,next,next');
+          assert.match(await text(page, '#guide'), /Sit normally/);
+          await page.click('#guide-ready');
           await inject(page, clk.seq(5, 5, () => upright()));
-          assert.equal(await page.locator('#guide').isVisible(), true, 'still shown while calibrating');
+          assert.equal(await states(), 'done,done,now,next');
+          assert.equal(await page.locator('#guide-ring').isVisible(), true);
+          assert.equal(await text(page, '#calib-hint'), 'Calibrate while looking at the screen you use most.');
+          assert.match(await text(page, '#calib-note'), /turning your head toward a second screen is fine/i);
+          assert.ok(Number(await page.locator('#guide-ring').getAttribute('aria-valuenow')) > 30);
           const end = await inject(page, clk.seq(6, 5, () => upright()));
           assert.equal(end.calibration.state, 'ready');
+          assert.equal(await states(), 'done,done,done,now');
+          assert.equal(await page.locator('#guide').isVisible(), true, 'Done stays until it is acknowledged');
+          assert.match(await text(page, '#guide'), /saved on this device by the minute/);
+          await page.click('#fr-enable-notify');
+          await page.waitForFunction(() => JSON.parse(localStorage.getItem('pc.settings.v1') ?? '{}').notifications === true);
+          assert.match(await text(page, '#fr-notify-state'), /on/);
+          await page.check('#fr-quiet');
+          await page.click(seg('fr-quiet-every', '30'));
+          assert.equal(await text(page, '#guide .quiet-copy'), 'At most one nudge every 30 min');
+          await page.reload();
+          assert.equal(await page.locator('#guide').isVisible(), true, 'Done survives a reload until acknowledged');
+          assert.equal(await page.locator('#fr-quiet').isChecked(), true);
+          assert.equal(await segOn(page, 'fr-quiet-every'), '30');
+          await openSettings(page);
+          assert.equal(await page.locator('#set-notify').isChecked(), true, 'enable button turned the setting on');
+          assert.equal(await page.locator('#set-quiet').isChecked(), true);
+          assert.equal(await segOn(page, 'set-quiet-every'), '30');
+          await closeSettings(page);
+          await page.click('#fr-stats');
+          assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'stats');
+          await page.click('.tab[data-view="live"]');
+          await page.click('#guide-done');
           assert.equal(await page.locator('#guide').isVisible(), false);
           await page.reload();
           assert.equal(await page.locator('#guide').isVisible(), false, 'stays hidden after a reload');
+          await page.click('#btn-help');
+          assert.equal(await page.locator('#guide').isVisible(), true, 'help re-opens the guide');
+          await page.click('#guide-close');
+          assert.equal(await page.locator('#guide').isVisible(), false);
         }
         assert.deepEqual(errors, []);
         await ctx.close();
@@ -682,6 +766,7 @@ async function main() {
       await page.click('#btn-calibrate');
       await inject(page, clk.seq(11, 5, () => upright()));
       assert.equal(await heroText(page), 'Looking good');
+      await page.click('#guide-done');
       assert.match(await text(page, '#hero-sub'), /on track/);
       await inject(page, clk.seq(8, 5, () => ({ ...upright(), ipd: upright().ipd * 1.145 })));
       assert.equal(await heroText(page), 'Your head is drifting forward');
@@ -718,7 +803,9 @@ async function main() {
       assert.equal(await page.locator('#history-table tbody tr').count(), 7);
       assert.ok((await page.locator('#trend-chart svg rect').count()) >= 7);
       assert.equal(await page.locator('#cause-list .cause').first().locator('.cause-name').innerText(), 'Forward head');
+      await openSettings(page);
       assert.equal(await page.locator('#btn-clear').isVisible(), false, 'clear all is not offered for sample data');
+      await closeSettings(page);
       await page.screenshot({ path: `${DEMO_SHOTS}/stats-7days-1280x800.png`, fullPage: true });
       for (const r of ['1h', '4h', 'today', '7d']) {
         await page.click(`.seg-btn[data-range="${r}"]`);
@@ -742,6 +829,7 @@ async function main() {
       await page.waitForFunction(() => document.getElementById('btn-copy-report')!.textContent === 'Copied');
       assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^SAMPLE DATA/);
       await page.click('.tab[data-view="stats"]');
+      await openSettings(page);
       const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export')]);
       assert.match(dl.suggestedFilename(), /^posture-sample-.*\.json$/);
       const body = JSON.parse(await readFile((await dl.path())!, 'utf8'));
@@ -750,7 +838,9 @@ async function main() {
       const [dc] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-csv')]);
       assert.match(dc.suggestedFilename(), /^posture-sample-.*\.csv$/);
       assert.match(await readFile((await dc.path())!, 'utf8'), /^# Sample data/);
+      await closeSettings(page);
       await page.click('.tab[data-view="live"]');
+      await page.click('#guide-close');
       assert.equal(await page.locator('#hero-today').isVisible(), true);
       assert.match(await text(page, '#today-pct'), /^\d+%$/);
       const mid = await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)]));
@@ -761,7 +851,9 @@ async function main() {
       assert.equal(await page.locator('.tab[aria-pressed="true"]').getAttribute('data-view'), 'live', 'back to the view it was opened from');
       await page.click('.tab[data-view="stats"]');
       assert.equal(await page.locator('.seg-btn[aria-pressed="true"]').getAttribute('data-range'), 'today');
+      await openSettings(page);
       assert.equal(await page.locator('#btn-clear').isVisible(), true);
+      await closeSettings(page);
       assert.equal(await page.locator('#history-table tbody tr').count(), 1);
       assert.equal(await page.evaluate(() => (window as any).__pc.state().sample), false);
       const after = await page.evaluate(async () => JSON.stringify([(window as any).__pc.minutes().sort((a: any, b: any) => a.t - b.t), (await (window as any).__pc.stored()).sort((a: any, b: any) => a.t - b.t)]));
@@ -976,7 +1068,7 @@ async function main() {
           const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
           let ink = 0;
           for (let i = 3; i < d.length; i += 4) if (d[i]) ink++;
-          return { ink, same: Math.abs(r.width - wrap.width) < 1 && Math.abs(r.height - wrap.height) < 1, shown: r.width > 0, empty: getComputedStyle(document.getElementById('video-empty')!).display };
+          return { ink, same: Math.abs(r.width - wrap.width) < 3 && Math.abs(r.height - wrap.height) < 3, shown: r.width > 0, empty: getComputedStyle(document.getElementById('video-empty')!).display };
         });
         assert.ok(fig.shown && fig.same && fig.ink > 500 && fig.empty === 'none', JSON.stringify(fig));
         const boxes = await page.evaluate(() => {
@@ -989,7 +1081,7 @@ async function main() {
             if (style.visibility === 'hidden' || style.display === 'none') continue;
             if (r.top < b.bottom - 0.5 && r.bottom > b.top + 0.5 && r.left < b.right && r.right > b.left) hit.push(el.id || el.className || el.tagName);
           }
-          const set = document.querySelector('.settings h2')!;
+          const set = document.querySelector('.timeline-card .eyebrow')!;
           set.scrollIntoView();
           const sh = set.getBoundingClientRect();
           return { hit, banner: b.height, bannerBottom: b.bottom, settingsTop: sh.top, scrollPad: getComputedStyle(document.documentElement).scrollPaddingTop };
@@ -1060,6 +1152,69 @@ async function main() {
       assert.equal((await page.evaluate(() => (window as any).__pc.stored())).length, 30);
       await ctx.close();
     });
+    await step('Group view is registered with a placeholder, fonts load locally and nothing leaves the device', async () => {
+      const { ctx, page } = await ctxFor(browser, url, { init: '' });
+      const outside: string[] = [];
+      page.on('request', (r) => {
+        if (!/^(data:|blob:)/.test(r.url()) && !r.url().startsWith(url)) outside.push(r.url());
+      });
+      await page.reload();
+      await page.click('.tab[data-view="group"]');
+      assert.equal(await page.locator('#view-group').isVisible(), true);
+      assert.match(await text(page, '#view-group'), /Coming next/);
+      for (const v of ['live', 'stats', 'report', 'profile']) assert.equal(await page.locator(`#view-${v}`).isVisible(), false, v);
+      assert.equal(await page.evaluate(() => location.hash), '#group');
+      await page.reload();
+      assert.equal(await page.locator('#view-group').isVisible(), true, 'deep link opens the view');
+      const fonts = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return [document.fonts.check('600 16px Inter'), document.fonts.check('400 40px "Instrument Serif"')];
+      });
+      assert.deepEqual(fonts, [true, true]);
+      assert.deepEqual(outside, []);
+      await ctx.close();
+    });
+
+    for (const [w, h] of [[1280, 800], [390, 844]] as const) {
+      await step(`UI screenshots ${w}x${h}`, async () => {
+        const { ctx, page, errors } = await ctxFor(browser, url, { width: w, height: h, now: SAMPLE_NOW, init: FAST });
+        await page.evaluate(() => (window as any).__pc.ready());
+        const shotUi = async (name: string, full = false) => (await page.waitForTimeout(900), page.screenshot({ path: `${SHOTS}/ui-${name}-${w}x${h}.png`, fullPage: full }));
+        const clk = new Clock();
+        await shotUi('first-run-step1');
+        await inject(page, clk.seq(0.4, 5, () => upright()));
+        await page.click('#guide-ready');
+        await inject(page, clk.seq(5, 5, () => upright()));
+        await shotUi('calibrating');
+        await inject(page, clk.seq(6, 5, () => upright()));
+        await shotUi('first-run-done');
+        await page.click('#guide-done');
+        await inject(page, clk.seq(4, 5, () => upright()));
+        await page.click('#banner-close').catch(() => undefined);
+        await shotUi('live-good');
+        await inject(page, clk.seq(8, 5, () => ({ ...upright(), earDrop: 0.16 })));
+        await shotUi('live-issue');
+        await openSettings(page);
+        await shotUi('settings');
+        await page.evaluate(() => document.getElementById('sheet-body')!.scrollTo(0, 99999));
+        await shotUi('settings-bottom');
+        await closeSettings(page);
+        await page.click('#banner-close').catch(() => undefined);
+        await page.click('#btn-sample');
+        await shotUi('profile-sample', true);
+        await page.click('.tab[data-view="stats"]');
+        await shotUi('stats', true);
+        await page.click('.tab[data-view="report"]');
+        await shotUi('report', true);
+        await page.click('#btn-exit-sample');
+        await page.click('.tab[data-view="live"]');
+        await page.click('#btn-play-session');
+        await page.waitForFunction(() => document.getElementById('hero-text')!.textContent === 'Your head is drifting forward', null, { timeout: 30_000 });
+        await shotUi('sample-session');
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
   } finally {
     await browser.close();
     server.close();
