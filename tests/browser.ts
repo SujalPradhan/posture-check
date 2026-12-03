@@ -1152,7 +1152,7 @@ async function main() {
       assert.equal((await page.evaluate(() => (window as any).__pc.stored())).length, 30);
       await ctx.close();
     });
-    await step('Group view is registered with a placeholder, fonts load locally and nothing leaves the device', async () => {
+    await step('Group view is registered, fonts load locally and nothing leaves the device', async () => {
       const { ctx, page } = await ctxFor(browser, url, { init: '' });
       const outside: string[] = [];
       page.on('request', (r) => {
@@ -1161,7 +1161,7 @@ async function main() {
       await page.reload();
       await page.click('.tab[data-view="group"]');
       assert.equal(await page.locator('#view-group').isVisible(), true);
-      assert.match(await text(page, '#view-group'), /Coming next/);
+      assert.match(await text(page, '#view-group'), /Start a group/);
       for (const v of ['live', 'stats', 'report', 'profile']) assert.equal(await page.locator(`#view-${v}`).isVisible(), false, v);
       assert.equal(await page.evaluate(() => location.hash), '#group');
       await page.reload();
