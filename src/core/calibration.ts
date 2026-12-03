@@ -6,6 +6,8 @@ import { median, robustSigma } from './stats.ts';
 export const CALIBRATION_MS = 10_000;
 export const MIN_VALID_SAMPLES = 35;
 
+const V1_MAX_YAW_DEG = 10;
+
 export type CalibrationResult = { ok: true; baseline: Baseline } | { ok: false; valid: number };
 
 function med(samples: Features[], pick: (f: Features) => number | null): number | null {
@@ -16,12 +18,12 @@ function med(samples: Features[], pick: (f: Features) => number | null): number 
 /** Builds a personal baseline from upright samples. Features seen in fewer than 35 samples are left out. */
 export function calibrate(samples: Features[], at: number): CalibrationResult {
   if (samples.length < MIN_VALID_SAMPLES) return { ok: false, valid: samples.length };
-  const ipd = med(samples, (f) => f.ipd);
+  const ipd = med(samples, (f) => f.ipdF);
   const roll = med(samples, (f) => f.roll);
   const blinkOpen = med(samples, (f) => f.blink);
   if (ipd === null || roll === null || blinkOpen === null) return { ok: false, valid: samples.length };
   const baseline: Baseline = {
-    v: 1,
+    v: 2,
     at,
     n: samples.length,
     f: {
@@ -48,5 +50,8 @@ export function calibrate(samples: Features[], at: number): CalibrationResult {
 
 export function isBaseline(x: unknown): x is Baseline {
   const b = x as Baseline | null;
-  return !!b && b.v === 1 && typeof b.f?.ipd === 'number' && typeof b.f?.roll === 'number' && !!b.sigma;
+  if (!b || (b.v !== 1 && b.v !== 2)) return false;
+  // A v1 ipd was taken from the raw image, so it only matches when the head faced the camera.
+  if (b.v === 1 && Math.abs(b.f?.yaw ?? 0) > V1_MAX_YAW_DEG) return false;
+  return typeof b.f?.ipd === 'number' && typeof b.f?.roll === 'number' && !!b.sigma;
 }

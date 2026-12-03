@@ -58,9 +58,9 @@ export const ISSUE_FIX: Record<CheckId, (dir: number) => string> = {
   lean: () => 'Sit centred in front of the screen.',
 };
 
-/** Baseline medians of the raw features recorded while sitting upright. */
+/** Baseline medians of the features recorded while sitting upright. From v2 on, ipd is the frontal-equivalent distance. */
 export interface Baseline {
-  v: 1;
+  v: 1 | 2;
   at: number;
   n: number;
   f: {
@@ -93,7 +93,7 @@ export function computeMetrics(f: Features, b: Baseline): Metrics {
   const shrug = shRise !== null && headRise !== null ? shRise - Math.max(0, headRise) : null;
   const slouch = drop !== null && shrug !== null ? drop - Math.max(0, shrug) : null;
   return {
-    close: f.ipd / bf.ipd - 1,
+    close: f.ipdF / bf.ipd - 1,
     forward: f.ipdRatio !== null && bf.ipdRatio !== null ? f.ipdRatio / bf.ipdRatio - 1 : null,
     pitch: sub(f.pitch, bf.pitch),
     tilt: f.roll - bf.roll,

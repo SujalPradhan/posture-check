@@ -50,7 +50,7 @@ export function scriptedPerson(p: number): [Person, FrameOpts] {
   const base = upright();
   const { forward, slouch, away } = scriptedPose(p);
   const blink = (p + START_MS + 3000) % 10_000 < 230 ? 0.9 : base.blink;
-  return [{ ...base, ipd: base.ipd * (1 + 0.145 * forward), earDrop: base.earDrop + 0.12 * slouch, yaw: away ? 35 : 0, blink }, {}];
+  return [{ ...base, ipd: base.ipd * (1 + 0.145 * forward) * (away ? Math.cos((35 * Math.PI) / 180) : 1), earDrop: base.earDrop + 0.12 * slouch, yaw: away ? 35 : 0, blink }, {}];
 }
 
 /** Drives a real engine with a scripted landmark stream. It never reads or writes stored history. */

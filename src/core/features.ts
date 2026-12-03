@@ -14,6 +14,13 @@ const SH_L = 11;
 const SH_R = 12;
 const MIN_VIS = 0.5;
 const MIN_SHOULDER_WIDTH = 0.12;
+const MAX_COMP_YAW_DEG = 50;
+
+/** Foreshortening of horizontal face widths at a head yaw, clamped so extreme turns stay bounded. */
+export function yawCos(yawDeg: number | null): number {
+  if (yawDeg === null) return 1;
+  return Math.cos((Math.min(MAX_COMP_YAW_DEG, Math.abs(yawDeg)) * Math.PI) / 180);
+}
 
 export interface Box {
   x0: number;
@@ -24,7 +31,10 @@ export interface Box {
 
 /** All distances are in image-height units so x is scaled by the aspect ratio. */
 export interface Features {
+  /** Interpupil distance in the image. */
   ipd: number;
+  /** Interpupil distance corrected to a frontal view. Distance checks use this. */
+  ipdF: number;
   /** Iris diameter in image-width units. */
   irisDia: number | null;
   roll: number;
@@ -79,22 +89,25 @@ export function extractFeatures(frame: Frame): Features | null {
   if (ipd < 1e-4) return null;
 
   const [l, r] = ea.x <= eb.x ? [ea, eb] : [eb, ea];
-  const roll = (Math.atan2(r.y - l.y, (r.x - l.x) * a) * 180) / Math.PI;
+  const ang = angles(face.matrix);
+  const yaw = ang?.yaw ?? null;
+  const yc = yawCos(yaw);
+  const roll = (Math.atan2(r.y - l.y, ((r.x - l.x) * a) / yc) * 180) / Math.PI;
 
   const dias: number[] = [];
   for (const [p, q] of IRIS_EDGES) {
     const u = lm[p], w = lm[q];
     if (ok(u) && ok(w)) dias.push(Math.hypot(u.x - w.x, (u.y - w.y) / a));
   }
-  const irisDia = dias.length ? dias.reduce((s, v) => s + v, 0) / dias.length : null;
+  const irisDia = dias.length ? dias.reduce((s, v) => s + v, 0) / dias.length / yc : null;
 
-  const ang = angles(face.matrix);
   const f: Features = {
     ipd,
+    ipdF: ipd / yc,
     irisDia,
     roll,
     pitch: ang?.pitch ?? null,
-    yaw: ang?.yaw ?? null,
+    yaw,
     eye: { x: ((ia.x + ib.x) / 2) * a, y: (ia.y + ib.y) / 2 },
     blink: (face.blinkL + face.blinkR) / 2,
     box: faceBox(lm),
@@ -117,7 +130,7 @@ export function extractFeatures(frame: Frame): Features | null {
       const my = (sl.y + sr.y) / 2;
       const mx = ((sl.x + sr.x) / 2) * a;
       f.sw = sw;
-      f.ipdRatio = ipd / sw;
+      f.ipdRatio = f.ipdF / sw;
       f.shTilt = (Math.atan2(sr.y - sl.y, (sr.x - sl.x) * a) * 180) / Math.PI;
       f.shYn = my / sw;
       f.shMid = { x: mx, y: my };
