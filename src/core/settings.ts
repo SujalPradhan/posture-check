@@ -14,6 +14,8 @@ export interface Settings {
   sounds: boolean;
   notifications: boolean;
   overlay: boolean;
+  quiet: boolean;
+  quietEveryMin: number;
 }
 
 export const defaultSettings = (): Settings => ({
@@ -30,9 +32,12 @@ export const defaultSettings = (): Settings => ({
   sounds: false,
   notifications: false,
   overlay: false,
+  quiet: false,
+  quietEveryMin: 10,
 });
 
 const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+export const QUIET_CHOICES = [5, 10, 15, 30];
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
 
 /** Merges stored values over the defaults and clamps ranges. */
@@ -55,5 +60,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     sounds: bool(r.sounds, false),
     notifications: bool(r.notifications, false),
     overlay: bool(r.overlay, false),
+    quiet: bool(r.quiet, false),
+    quietEveryMin: QUIET_CHOICES.includes(r.quietEveryMin as number) ? (r.quietEveryMin as number) : d.quietEveryMin,
   };
 }

@@ -1,3 +1,4 @@
+import { gateNudge, initialQuiet } from './core/quiet.ts';
 import './style.css';
 import { Engine, type Snapshot } from './core/engine.ts';
 import type { Frame } from './core/types.ts';
@@ -98,10 +99,17 @@ function persist(force = false) {
   if (force || Date.now() - store.lastFlush >= FLUSH_MS) void store.flush();
 }
 
+let quiet = initialQuiet();
+
 function handleSnapshot(snap: Snapshot, scripted = false, at = 0) {
   lastSnap = snap;
   for (const e of snap.events) {
     if (e.type === 'nudge') {
+      if (!scripted) {
+        const g = gateNudge(quiet, snap.t, settings);
+        quiet = g.state;
+        if (!g.deliver) continue;
+      }
       showBanner(e.message);
       if (scripted) sessionStats?.note(e.message);
       alertUser(e.message, settings);
