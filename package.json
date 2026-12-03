@@ -11,6 +11,7 @@
     "test:browser": "npm run build && perl -e 'alarm 420; exec @ARGV' tsx tests/browser.ts",
     "test:group": "npm run build && perl -e 'alarm 300; exec @ARGV' tsx tests/browser-group.ts",
     "deploy": "npm run build && CLOUDFLARE_ACCOUNT_ID=7e87100058e33fa6c8d90aa89fa05b01 npx --yes wrangler@4.156.0 pages deploy dist --project-name posture-check --branch main --commit-dirty=true",
+    "deploy:groups": "sh -c 'if [ -z \"$RELAY_ORIGIN\" ]; then echo \"RELAY_ORIGIN is not set. Set it to the relay URL (https://...) so the build has groups on.\" >&2; exit 1; fi; npm run relay:deploy && tsc --noEmit && VITE_RELAY_ORIGIN=\"$RELAY_ORIGIN\" vite build && CLOUDFLARE_ACCOUNT_ID=7e87100058e33fa6c8d90aa89fa05b01 npx --yes wrangler@4.156.0 pages deploy dist --project-name posture-check --branch main --commit-dirty=true'",
     "relay:local": "perl -e 'alarm 28800; exec @ARGV' node relay/local.mjs",
     "relay:dev": "perl -e 'alarm 28800; exec @ARGV' npx --yes wrangler@4.156.0 dev --config relay/wrangler.jsonc",
     "relay:deploy": "CLOUDFLARE_ACCOUNT_ID=7e87100058e33fa6c8d90aa89fa05b01 perl -e 'alarm 300; exec @ARGV' npx --yes wrangler@4.156.0 deploy --config relay/wrangler.jsonc"

@@ -43,7 +43,9 @@ UI: the Group tab. A host taps Start a group and gets a QR code, the code, the j
 
 Run locally: `npm run relay:local` starts the relay on port 8788. The app falls back to it on localhost and 127.0.0.1 when `VITE_RELAY_ORIGIN` is not set. `npm run relay:dev` runs the Worker under wrangler instead.
 
-Deploy:
+Deploy relay and site together: set `RELAY_ORIGIN` to the relay URL (https), then run `npm run deploy:groups`. It stops with a message if `RELAY_ORIGIN` is unset, deploys the relay, builds with `VITE_RELAY_ORIGIN` set and publishes the site. `npm run deploy` still publishes the site alone, with groups off.
+
+Step by step:
 
 1. `npm run relay:deploy` publishes the Worker `posture-check-relay` and prints its URL.
 2. Make sure the app's origin is in `ALLOWED_ORIGINS` in `relay/wrangler.jsonc` (production page plus localhost dev origins), then deploy again if you changed it.
